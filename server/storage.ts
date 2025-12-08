@@ -1,5 +1,5 @@
 import { 
-  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent, financialTransactions,
+  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent, financialTransactions, calendarEvents, agentMetrics, knowledgeBase,
   type Company, type InsertCompany,
   type Agent, type InsertAgent,
   type AgentMessage, type InsertAgentMessage,
@@ -10,7 +10,10 @@ import {
   type User, type InsertUser,
   type File, type InsertFile,
   type MarketingContent, type InsertMarketingContent,
-  type FinancialTransaction, type InsertFinancialTransaction
+  type FinancialTransaction, type InsertFinancialTransaction,
+  type CalendarEvent, type InsertCalendarEvent,
+  type AgentMetric, type InsertAgentMetric,
+  type KnowledgeEntry, type InsertKnowledgeEntry
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and } from "drizzle-orm";
@@ -86,6 +89,28 @@ export interface IStorage {
   createFinancialTransaction(data: InsertFinancialTransaction): Promise<FinancialTransaction>;
   updateFinancialTransaction(id: string, data: Partial<InsertFinancialTransaction>): Promise<FinancialTransaction | undefined>;
   deleteFinancialTransaction(id: string): Promise<void>;
+
+  // Calendar Events
+  getCalendarEvents(): Promise<CalendarEvent[]>;
+  getCalendarEventsByCompany(companyId: string): Promise<CalendarEvent[]>;
+  getCalendarEvent(id: string): Promise<CalendarEvent | undefined>;
+  createCalendarEvent(data: InsertCalendarEvent): Promise<CalendarEvent>;
+  updateCalendarEvent(id: string, data: Partial<InsertCalendarEvent>): Promise<CalendarEvent | undefined>;
+  deleteCalendarEvent(id: string): Promise<void>;
+
+  // Agent Metrics
+  getAgentMetrics(): Promise<AgentMetric[]>;
+  getAgentMetricsByAgent(agentId: string): Promise<AgentMetric[]>;
+  createAgentMetric(data: InsertAgentMetric): Promise<AgentMetric>;
+
+  // Knowledge Base
+  getKnowledgeEntries(): Promise<KnowledgeEntry[]>;
+  getSharedKnowledge(): Promise<KnowledgeEntry[]>;
+  getKnowledgeByCompany(companyId: string): Promise<KnowledgeEntry[]>;
+  getKnowledgeEntry(id: string): Promise<KnowledgeEntry | undefined>;
+  createKnowledgeEntry(data: InsertKnowledgeEntry): Promise<KnowledgeEntry>;
+  updateKnowledgeEntry(id: string, data: Partial<InsertKnowledgeEntry>): Promise<KnowledgeEntry | undefined>;
+  deleteKnowledgeEntry(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -319,6 +344,80 @@ export class DatabaseStorage implements IStorage {
 
   async deleteFinancialTransaction(id: string): Promise<void> {
     await db.delete(financialTransactions).where(eq(financialTransactions.id, id));
+  }
+
+  // Calendar Events
+  async getCalendarEvents(): Promise<CalendarEvent[]> {
+    return await db.select().from(calendarEvents).orderBy(desc(calendarEvents.startDate));
+  }
+
+  async getCalendarEventsByCompany(companyId: string): Promise<CalendarEvent[]> {
+    return await db.select().from(calendarEvents).where(eq(calendarEvents.companyId, companyId)).orderBy(desc(calendarEvents.startDate));
+  }
+
+  async getCalendarEvent(id: string): Promise<CalendarEvent | undefined> {
+    const [event] = await db.select().from(calendarEvents).where(eq(calendarEvents.id, id));
+    return event;
+  }
+
+  async createCalendarEvent(data: InsertCalendarEvent): Promise<CalendarEvent> {
+    const [event] = await db.insert(calendarEvents).values(data).returning();
+    return event;
+  }
+
+  async updateCalendarEvent(id: string, data: Partial<InsertCalendarEvent>): Promise<CalendarEvent | undefined> {
+    const [event] = await db.update(calendarEvents).set(data).where(eq(calendarEvents.id, id)).returning();
+    return event;
+  }
+
+  async deleteCalendarEvent(id: string): Promise<void> {
+    await db.delete(calendarEvents).where(eq(calendarEvents.id, id));
+  }
+
+  // Agent Metrics
+  async getAgentMetrics(): Promise<AgentMetric[]> {
+    return await db.select().from(agentMetrics).orderBy(desc(agentMetrics.recordedAt));
+  }
+
+  async getAgentMetricsByAgent(agentId: string): Promise<AgentMetric[]> {
+    return await db.select().from(agentMetrics).where(eq(agentMetrics.agentId, agentId)).orderBy(desc(agentMetrics.recordedAt));
+  }
+
+  async createAgentMetric(data: InsertAgentMetric): Promise<AgentMetric> {
+    const [metric] = await db.insert(agentMetrics).values(data).returning();
+    return metric;
+  }
+
+  // Knowledge Base
+  async getKnowledgeEntries(): Promise<KnowledgeEntry[]> {
+    return await db.select().from(knowledgeBase).orderBy(desc(knowledgeBase.createdAt));
+  }
+
+  async getSharedKnowledge(): Promise<KnowledgeEntry[]> {
+    return await db.select().from(knowledgeBase).where(eq(knowledgeBase.isShared, true)).orderBy(desc(knowledgeBase.successScore));
+  }
+
+  async getKnowledgeByCompany(companyId: string): Promise<KnowledgeEntry[]> {
+    return await db.select().from(knowledgeBase).where(eq(knowledgeBase.companyId, companyId)).orderBy(desc(knowledgeBase.createdAt));
+  }
+
+  async getKnowledgeEntry(id: string): Promise<KnowledgeEntry | undefined> {
+    const [entry] = await db.select().from(knowledgeBase).where(eq(knowledgeBase.id, id));
+    return entry;
+  }
+
+  async createKnowledgeEntry(data: InsertKnowledgeEntry): Promise<KnowledgeEntry> {
+    const [entry] = await db.insert(knowledgeBase).values(data).returning();
+    return entry;
+  }
+
+  async updateKnowledgeEntry(id: string, data: Partial<InsertKnowledgeEntry>): Promise<KnowledgeEntry | undefined> {
+    const [entry] = await db.update(knowledgeBase).set(data).where(eq(knowledgeBase.id, id)).returning();
+    return entry;
+  }
+
+  async deleteKnowledgeEntry(id: string): Promise<void> {
+    await db.delete(knowledgeBase).where(eq(knowledgeBase.id, id));
   }
 }
 

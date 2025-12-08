@@ -67,6 +67,9 @@ WebSocket connection broadcasts:
 - `memories` - Persistent knowledge storage
 - `improvements` - System enhancement suggestions
 - `board_commands` - Commands from board chair
+- `financial_transactions` - Automated accounting records with Zod validation
+- `calendar_events` - Event management with reminders and company/agent assignment
+- `knowledge_entries` - Cross-company learning and best practices repository
 
 ## Running the Application
 
@@ -90,3 +93,6 @@ Following Linear-inspired design with:
 - AI agent orchestration with GPT-5
 - Real-time WebSocket updates
 - Company creation via natural language
+- Automated Accounting Records with Zod schema validation, field whitelisting, status transitions
+- Calendar Integration with events, reminders, company/agent assignment
+- Knowledge Base for cross-company learning with categorization, tagging, success scoring

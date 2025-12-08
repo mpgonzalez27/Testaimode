@@ -18,6 +18,8 @@ import Improvements from "@/pages/improvements";
 import Analytics from "@/pages/analytics";
 import Marketing from "@/pages/marketing";
 import Accounting from "@/pages/accounting";
+import Calendar from "@/pages/calendar";
+import Knowledge from "@/pages/knowledge";
 import Files from "@/pages/files";
 import Settings from "@/pages/settings";
 import NotFound from "@/pages/not-found";
@@ -41,6 +43,8 @@ function Router() {
       <Route path="/analytics" component={Analytics} />
       <Route path="/marketing" component={Marketing} />
       <Route path="/accounting" component={Accounting} />
+      <Route path="/calendar" component={Calendar} />
+      <Route path="/knowledge" component={Knowledge} />
       <Route path="/files" component={Files} />
       <Route path="/settings" component={Settings} />
       <Route component={NotFound} />

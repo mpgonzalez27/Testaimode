@@ -228,6 +228,82 @@ export const financialTransactionsRelations = relations(financialTransactions, (
   }),
 }));
 
+// Calendar events - scheduling and deadline tracking
+export const calendarEvents = pgTable("calendar_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").references(() => companies.id, { onDelete: "cascade" }),
+  agentId: varchar("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  eventType: text("event_type").notNull(), // meeting, deadline, milestone, review, task
+  startDate: timestamp("start_date").notNull(),
+  endDate: timestamp("end_date"),
+  allDay: boolean("all_day").default(false),
+  priority: text("priority").notNull().default("medium"), // low, medium, high, critical
+  status: text("status").notNull().default("scheduled"), // scheduled, in_progress, completed, cancelled
+  location: text("location"),
+  attendees: jsonb("attendees").$type<string[]>().default([]),
+  reminders: jsonb("reminders").$type<{ time: string; type: string }[]>().default([]),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const calendarEventsRelations = relations(calendarEvents, ({ one }) => ({
+  company: one(companies, {
+    fields: [calendarEvents.companyId],
+    references: [companies.id],
+  }),
+  agent: one(agents, {
+    fields: [calendarEvents.agentId],
+    references: [agents.id],
+  }),
+}));
+
+// Agent performance metrics - for self-diagnostics
+export const agentMetrics = pgTable("agent_metrics", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  agentId: varchar("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
+  metricType: text("metric_type").notNull(), // response_time, task_completion, accuracy, collaboration
+  value: decimal("value", { precision: 10, scale: 4 }).notNull(),
+  context: text("context"),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+  recordedAt: timestamp("recorded_at").defaultNow().notNull(),
+});
+
+export const agentMetricsRelations = relations(agentMetrics, ({ one }) => ({
+  agent: one(agents, {
+    fields: [agentMetrics.agentId],
+    references: [agents.id],
+  }),
+}));
+
+// Knowledge base - cross-company learning
+export const knowledgeBase = pgTable("knowledge_base", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").references(() => companies.id, { onDelete: "cascade" }),
+  agentId: varchar("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  category: text("category").notNull(), // strategy, process, insight, best_practice
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  tags: jsonb("tags").$type<string[]>().default([]),
+  successScore: integer("success_score").default(0), // 0-100 effectiveness rating
+  usageCount: integer("usage_count").default(0),
+  isShared: boolean("is_shared").default(false), // shareable across companies
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const knowledgeBaseRelations = relations(knowledgeBase, ({ one }) => ({
+  company: one(companies, {
+    fields: [knowledgeBase.companyId],
+    references: [companies.id],
+  }),
+  agent: one(agents, {
+    fields: [knowledgeBase.agentId],
+    references: [agents.id],
+  }),
+}));
+
 // Users table (basic auth)
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -246,6 +322,9 @@ export const insertBoardCommandSchema = createInsertSchema(boardCommands).omit({
 export const insertFileSchema = createInsertSchema(files).omit({ id: true, createdAt: true });
 export const insertMarketingContentSchema = createInsertSchema(marketingContent).omit({ id: true, createdAt: true });
 export const insertFinancialTransactionSchema = createInsertSchema(financialTransactions).omit({ id: true, createdAt: true });
+export const insertCalendarEventSchema = createInsertSchema(calendarEvents).omit({ id: true, createdAt: true });
+export const insertAgentMetricSchema = createInsertSchema(agentMetrics).omit({ id: true, recordedAt: true });
+export const insertKnowledgeBaseSchema = createInsertSchema(knowledgeBase).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertUserSchema = createInsertSchema(users).pick({ username: true, password: true });
 
 // Types
@@ -278,6 +357,15 @@ export type InsertMarketingContent = z.infer<typeof insertMarketingContentSchema
 
 export type FinancialTransaction = typeof financialTransactions.$inferSelect;
 export type InsertFinancialTransaction = z.infer<typeof insertFinancialTransactionSchema>;
+
+export type CalendarEvent = typeof calendarEvents.$inferSelect;
+export type InsertCalendarEvent = z.infer<typeof insertCalendarEventSchema>;
+
+export type AgentMetric = typeof agentMetrics.$inferSelect;
+export type InsertAgentMetric = z.infer<typeof insertAgentMetricSchema>;
+
+export type KnowledgeEntry = typeof knowledgeBase.$inferSelect;
+export type InsertKnowledgeEntry = z.infer<typeof insertKnowledgeBaseSchema>;
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;

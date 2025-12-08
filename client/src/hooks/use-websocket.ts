@@ -46,6 +46,15 @@ export function useWebSocket() {
           if (message.type.startsWith("improvement:")) {
             queryClient.invalidateQueries({ queryKey: ["/api/improvements"] });
           }
+          if (message.type.startsWith("transaction:")) {
+            queryClient.invalidateQueries({ queryKey: ["/api/financial-transactions"] });
+          }
+          if (message.type.startsWith("event:")) {
+            queryClient.invalidateQueries({ queryKey: ["/api/calendar-events"] });
+          }
+          if (message.type.startsWith("knowledge:")) {
+            queryClient.invalidateQueries({ queryKey: ["/api/knowledge"] });
+          }
 
           // Call registered handlers
           const handlers = handlersRef.current.get(message.type) || [];

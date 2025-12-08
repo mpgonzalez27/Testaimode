@@ -881,6 +881,264 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // Calendar Events API
+  app.get("/api/calendar-events", async (req, res) => {
+    try {
+      const companyId = req.query.companyId as string | undefined;
+      const events = companyId 
+        ? await storage.getCalendarEventsByCompany(companyId)
+        : await storage.getCalendarEvents();
+      res.json(events);
+    } catch (error) {
+      console.error("Error fetching calendar events:", error);
+      res.status(500).json({ error: "Failed to fetch calendar events" });
+    }
+  });
+
+  app.get("/api/calendar-events/:id", async (req, res) => {
+    try {
+      const event = await storage.getCalendarEvent(req.params.id);
+      if (!event) {
+        return res.status(404).json({ error: "Event not found" });
+      }
+      res.json(event);
+    } catch (error) {
+      console.error("Error fetching calendar event:", error);
+      res.status(500).json({ error: "Failed to fetch calendar event" });
+    }
+  });
+
+  app.post("/api/calendar-events", async (req, res) => {
+    try {
+      const validTypes = ["meeting", "deadline", "milestone", "review", "task"] as const;
+      const validPriorities = ["low", "medium", "high", "critical"] as const;
+      const validStatuses = ["scheduled", "in_progress", "completed", "cancelled"] as const;
+
+      if (!req.body.title) {
+        return res.status(400).json({ error: "Title is required" });
+      }
+      if (!req.body.eventType || !validTypes.includes(req.body.eventType)) {
+        return res.status(400).json({ error: "Valid event type is required" });
+      }
+      if (!req.body.startDate) {
+        return res.status(400).json({ error: "Start date is required" });
+      }
+      if (req.body.priority && !validPriorities.includes(req.body.priority)) {
+        return res.status(400).json({ error: "Invalid priority" });
+      }
+      if (req.body.status && !validStatuses.includes(req.body.status)) {
+        return res.status(400).json({ error: "Invalid status" });
+      }
+
+      const event = await storage.createCalendarEvent({
+        companyId: req.body.companyId || null,
+        agentId: req.body.agentId || null,
+        title: req.body.title,
+        description: req.body.description || null,
+        eventType: req.body.eventType,
+        startDate: new Date(req.body.startDate),
+        endDate: req.body.endDate ? new Date(req.body.endDate) : null,
+        allDay: req.body.allDay || false,
+        priority: req.body.priority || "medium",
+        status: req.body.status || "scheduled",
+        location: req.body.location || null,
+        attendees: req.body.attendees || [],
+        reminders: req.body.reminders || [],
+        metadata: req.body.metadata || {}
+      });
+      broadcast("event:created", event);
+      res.status(201).json(event);
+    } catch (error) {
+      console.error("Error creating calendar event:", error);
+      res.status(500).json({ error: "Failed to create calendar event" });
+    }
+  });
+
+  app.patch("/api/calendar-events/:id", async (req, res) => {
+    try {
+      const existing = await storage.getCalendarEvent(req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: "Event not found" });
+      }
+
+      const allowedFields = ["title", "description", "startDate", "endDate", "allDay", "priority", "status", "location", "attendees", "reminders", "metadata"];
+      const updateData: Record<string, unknown> = {};
+
+      for (const field of allowedFields) {
+        if (req.body[field] !== undefined) {
+          if (field === "startDate" || field === "endDate") {
+            updateData[field] = new Date(req.body[field]);
+          } else {
+            updateData[field] = req.body[field];
+          }
+        }
+      }
+
+      const event = await storage.updateCalendarEvent(req.params.id, updateData);
+      broadcast("event:updated", event);
+      res.json(event);
+    } catch (error) {
+      console.error("Error updating calendar event:", error);
+      res.status(500).json({ error: "Failed to update calendar event" });
+    }
+  });
+
+  app.delete("/api/calendar-events/:id", async (req, res) => {
+    try {
+      await storage.deleteCalendarEvent(req.params.id);
+      broadcast("event:deleted", { id: req.params.id });
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting calendar event:", error);
+      res.status(500).json({ error: "Failed to delete calendar event" });
+    }
+  });
+
+  // Agent Metrics API
+  app.get("/api/agent-metrics", async (req, res) => {
+    try {
+      const agentId = req.query.agentId as string | undefined;
+      const metrics = agentId 
+        ? await storage.getAgentMetricsByAgent(agentId)
+        : await storage.getAgentMetrics();
+      res.json(metrics);
+    } catch (error) {
+      console.error("Error fetching agent metrics:", error);
+      res.status(500).json({ error: "Failed to fetch agent metrics" });
+    }
+  });
+
+  app.post("/api/agent-metrics", async (req, res) => {
+    try {
+      const validTypes = ["response_time", "task_completion", "accuracy", "collaboration"] as const;
+
+      if (!req.body.agentId) {
+        return res.status(400).json({ error: "Agent ID is required" });
+      }
+      if (!req.body.metricType || !validTypes.includes(req.body.metricType)) {
+        return res.status(400).json({ error: "Valid metric type is required" });
+      }
+      if (req.body.value === undefined || typeof req.body.value !== "number") {
+        return res.status(400).json({ error: "Numeric value is required" });
+      }
+
+      const metric = await storage.createAgentMetric({
+        agentId: req.body.agentId,
+        metricType: req.body.metricType,
+        value: req.body.value.toString(),
+        context: req.body.context || null,
+        metadata: req.body.metadata || {}
+      });
+      res.status(201).json(metric);
+    } catch (error) {
+      console.error("Error creating agent metric:", error);
+      res.status(500).json({ error: "Failed to create agent metric" });
+    }
+  });
+
+  // Knowledge Base API
+  app.get("/api/knowledge", async (req, res) => {
+    try {
+      const companyId = req.query.companyId as string | undefined;
+      const shared = req.query.shared === "true";
+      
+      let entries;
+      if (shared) {
+        entries = await storage.getSharedKnowledge();
+      } else if (companyId) {
+        entries = await storage.getKnowledgeByCompany(companyId);
+      } else {
+        entries = await storage.getKnowledgeEntries();
+      }
+      res.json(entries);
+    } catch (error) {
+      console.error("Error fetching knowledge entries:", error);
+      res.status(500).json({ error: "Failed to fetch knowledge entries" });
+    }
+  });
+
+  app.get("/api/knowledge/:id", async (req, res) => {
+    try {
+      const entry = await storage.getKnowledgeEntry(req.params.id);
+      if (!entry) {
+        return res.status(404).json({ error: "Knowledge entry not found" });
+      }
+      res.json(entry);
+    } catch (error) {
+      console.error("Error fetching knowledge entry:", error);
+      res.status(500).json({ error: "Failed to fetch knowledge entry" });
+    }
+  });
+
+  app.post("/api/knowledge", async (req, res) => {
+    try {
+      const validCategories = ["strategy", "process", "insight", "best_practice"] as const;
+
+      if (!req.body.title) {
+        return res.status(400).json({ error: "Title is required" });
+      }
+      if (!req.body.content) {
+        return res.status(400).json({ error: "Content is required" });
+      }
+      if (!req.body.category || !validCategories.includes(req.body.category)) {
+        return res.status(400).json({ error: "Valid category is required" });
+      }
+
+      const entry = await storage.createKnowledgeEntry({
+        companyId: req.body.companyId || null,
+        agentId: req.body.agentId || null,
+        category: req.body.category,
+        title: req.body.title,
+        content: req.body.content,
+        tags: req.body.tags || [],
+        successScore: req.body.successScore || 0,
+        usageCount: 0,
+        isShared: req.body.isShared || false
+      });
+      broadcast("knowledge:created", entry);
+      res.status(201).json(entry);
+    } catch (error) {
+      console.error("Error creating knowledge entry:", error);
+      res.status(500).json({ error: "Failed to create knowledge entry" });
+    }
+  });
+
+  app.patch("/api/knowledge/:id", async (req, res) => {
+    try {
+      const existing = await storage.getKnowledgeEntry(req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: "Knowledge entry not found" });
+      }
+
+      const allowedFields = ["title", "content", "tags", "successScore", "usageCount", "isShared"];
+      const updateData: Record<string, unknown> = {};
+
+      for (const field of allowedFields) {
+        if (req.body[field] !== undefined) {
+          updateData[field] = req.body[field];
+        }
+      }
+
+      const entry = await storage.updateKnowledgeEntry(req.params.id, updateData);
+      broadcast("knowledge:updated", entry);
+      res.json(entry);
+    } catch (error) {
+      console.error("Error updating knowledge entry:", error);
+      res.status(500).json({ error: "Failed to update knowledge entry" });
+    }
+  });
+
+  app.delete("/api/knowledge/:id", async (req, res) => {
+    try {
+      await storage.deleteKnowledgeEntry(req.params.id);
+      broadcast("knowledge:deleted", { id: req.params.id });
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting knowledge entry:", error);
+      res.status(500).json({ error: "Failed to delete knowledge entry" });
+    }
+  });
+
   // Setup WebSocket server on /ws path to avoid conflict with Vite HMR
   const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
 

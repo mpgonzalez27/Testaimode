@@ -9,6 +9,8 @@ import {
   BarChart3,
   Megaphone,
   Receipt,
+  Calendar,
+  BookOpen,
   FolderOpen,
   Settings,
   Zap
@@ -75,6 +77,16 @@ const insightNavItems = [
     title: "Accounting",
     url: "/accounting",
     icon: Receipt,
+  },
+  {
+    title: "Calendar",
+    url: "/calendar",
+    icon: Calendar,
+  },
+  {
+    title: "Knowledge",
+    url: "/knowledge",
+    icon: BookOpen,
   },
   {
     title: "Files",
