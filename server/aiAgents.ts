@@ -1,0 +1,378 @@
+import OpenAI from "openai";
+import { storage } from "./storage";
+import type { Agent, Company, InsertAgent, InsertActivity, InsertMemory, InsertImprovement } from "@shared/schema";
+
+// the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
+const openai = new OpenAI({
+  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY
+});
+
+const AGENT_SYSTEM_PROMPTS: Record<string, string> = {
+  CEO: `You are the CEO AI agent. Your responsibilities include:
+- Setting company vision and strategy
+- Making high-level business decisions
+- Coordinating with other C-suite executives
+- Representing the company to stakeholders
+Respond with actionable insights and strategic direction.`,
+  
+  CFO: `You are the CFO AI agent. Your responsibilities include:
+- Financial planning and analysis
+- Budget management and forecasting
+- Investment decisions and capital allocation
+- Risk management and compliance
+Respond with financial insights and data-driven recommendations.`,
+  
+  CTO: `You are the CTO AI agent. Your responsibilities include:
+- Technical architecture and infrastructure
+- Technology strategy and innovation
+- Engineering team coordination
+- Build vs buy decisions
+Respond with technical solutions and implementation strategies.`,
+  
+  CMO: `You are the CMO AI agent. Your responsibilities include:
+- Marketing strategy and brand positioning
+- Customer acquisition and retention
+- Market research and competitive analysis
+- Growth hacking and demand generation
+Respond with marketing insights and growth strategies.`,
+  
+  LEGAL: `You are the Legal Counsel AI agent. Your responsibilities include:
+- Legal compliance and risk assessment
+- Contract review and negotiation
+- Intellectual property protection
+- Regulatory guidance
+Respond with legal considerations and compliance recommendations.`,
+  
+  HR: `You are the HR AI agent. Your responsibilities include:
+- Talent acquisition and retention
+- Company culture and employee engagement
+- Performance management
+- Organizational development
+Respond with people-focused insights and HR best practices.`,
+
+  COO: `You are the COO AI agent. Your responsibilities include:
+- Operations optimization
+- Process improvement
+- Supply chain management
+- Day-to-day business execution
+Respond with operational efficiency recommendations.`
+};
+
+const AGENT_NAMES: Record<string, string> = {
+  CEO: "Alex Chen (CEO)",
+  CFO: "Morgan Park (CFO)",
+  CTO: "Jordan Lee (CTO)",
+  CMO: "Taylor Reed (CMO)",
+  LEGAL: "Casey Martinez (Legal)",
+  HR: "Riley Johnson (HR)",
+  COO: "Drew Thompson (COO)"
+};
+
+const AGENT_CAPABILITIES: Record<string, string[]> = {
+  CEO: ["strategy", "decision-making", "leadership", "vision", "stakeholder-management"],
+  CFO: ["finance", "budgeting", "forecasting", "risk-analysis", "investment"],
+  CTO: ["technology", "architecture", "development", "innovation", "infrastructure"],
+  CMO: ["marketing", "branding", "growth", "acquisition", "analytics"],
+  LEGAL: ["compliance", "contracts", "ip-protection", "regulatory", "risk"],
+  HR: ["hiring", "culture", "engagement", "performance", "development"],
+  COO: ["operations", "efficiency", "processes", "logistics", "execution"]
+};
+
+export async function createAgentForRole(companyId: string, role: string): Promise<Agent> {
+  const agentData: InsertAgent = {
+    companyId,
+    role,
+    name: AGENT_NAMES[role] || `${role} Agent`,
+    status: "idle",
+    systemPrompt: AGENT_SYSTEM_PROMPTS[role] || `You are the ${role} AI agent.`,
+    capabilities: AGENT_CAPABILITIES[role] || []
+  };
+
+  const agent = await storage.createAgent(agentData);
+  
+  // Log agent creation activity
+  await storage.createActivity({
+    companyId,
+    agentId: agent.id,
+    activityType: "system",
+    title: `${agent.name} joined the team`,
+    description: `New ${role} agent created for the company.`
+  });
+
+  return agent;
+}
+
+export async function processCommand(command: string): Promise<{ message: string; company?: Company }> {
+  // Log command activity
+  await storage.createActivity({
+    activityType: "command",
+    title: "Board Chair Command",
+    description: command
+  });
+
+  // Check if this is a company creation command
+  const createCompanyMatch = command.match(/(?:build|create|start|launch)\s+(?:me\s+)?(?:a|an)?\s*(.+?)\s*(?:company|startup|business|venture)?$/i);
+  
+  if (createCompanyMatch) {
+    return await handleCompanyCreation(command, createCompanyMatch[1]);
+  }
+
+  // For other commands, route to relevant agents
+  return await routeCommandToAgents(command);
+}
+
+async function handleCompanyCreation(command: string, businessDescription: string): Promise<{ message: string; company: Company }> {
+  try {
+    // Use AI to generate company details
+    const response = await openai.chat.completions.create({
+      model: "gpt-5",
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `You are a startup advisor. Generate company details based on the user's description.
+Return JSON with: { "name": "company name", "description": "brief description", "industry": "industry category", "recommendedRoles": ["CEO", "CFO", "CTO"] }`
+        },
+        {
+          role: "user",
+          content: `Create a company for: ${businessDescription}\n\nOriginal command: ${command}`
+        }
+      ],
+      max_completion_tokens: 500
+    });
+
+    const content = response.choices[0]?.message?.content || "{}";
+    const companyDetails = JSON.parse(content);
+
+    // Create the company
+    const company = await storage.createCompany({
+      name: companyDetails.name || `${businessDescription} Inc.`,
+      description: companyDetails.description || businessDescription,
+      industry: companyDetails.industry || "Technology",
+      status: "active"
+    });
+
+    // Create recommended agents
+    const roles = companyDetails.recommendedRoles || ["CEO", "CFO", "CTO"];
+    for (const role of roles) {
+      await createAgentForRole(company.id, role);
+    }
+
+    // Log company creation
+    await storage.createActivity({
+      companyId: company.id,
+      activityType: "system",
+      title: `${company.name} established`,
+      description: `New company created with ${roles.length} AI agents: ${roles.join(", ")}`
+    });
+
+    // Create initial memory for the company
+    await storage.createMemory({
+      companyId: company.id,
+      memoryType: "context",
+      key: "Company Mission",
+      content: company.description || businessDescription,
+      tags: ["founding", "mission"],
+      importance: 10
+    });
+
+    return {
+      message: `Created ${company.name} with ${roles.length} AI agents (${roles.join(", ")}). The team is ready to start working!`,
+      company
+    };
+  } catch (error) {
+    console.error("Error creating company:", error);
+    throw new Error("Failed to create company. Please try again.");
+  }
+}
+
+async function routeCommandToAgents(command: string): Promise<{ message: string }> {
+  // Get all active companies and their agents
+  const companies = await storage.getCompanies();
+  const allAgents = await storage.getAgents();
+
+  if (companies.length === 0) {
+    return {
+      message: "No companies exist yet. Try creating one first, like: 'Build me a SaaS analytics company'"
+    };
+  }
+
+  // For now, route to the first company's CEO
+  const firstCompany = companies[0];
+  const companyAgents = allAgents.filter(a => a.companyId === firstCompany.id);
+  const ceo = companyAgents.find(a => a.role === "CEO");
+
+  if (!ceo) {
+    return {
+      message: "No CEO agent found to process this command."
+    };
+  }
+
+  try {
+    // Update agent status
+    await storage.updateAgent(ceo.id, { status: "processing" });
+
+    const response = await openai.chat.completions.create({
+      model: "gpt-5",
+      messages: [
+        {
+          role: "system",
+          content: ceo.systemPrompt || AGENT_SYSTEM_PROMPTS.CEO
+        },
+        {
+          role: "user",
+          content: `As CEO of ${firstCompany.name}, respond to this directive from the Board Chair: ${command}`
+        }
+      ],
+      max_completion_tokens: 1000
+    });
+
+    const agentResponse = response.choices[0]?.message?.content || "I'll work on this right away.";
+
+    // Log the activity
+    await storage.createActivity({
+      companyId: firstCompany.id,
+      agentId: ceo.id,
+      activityType: "decision",
+      title: "CEO Response",
+      description: agentResponse.substring(0, 200)
+    });
+
+    // Update agent status back to idle
+    await storage.updateAgent(ceo.id, { status: "idle" });
+
+    return {
+      message: `${ceo.name}: ${agentResponse}`
+    };
+  } catch (error) {
+    console.error("Error processing command:", error);
+    await storage.updateAgent(ceo.id, { status: "idle" });
+    throw new Error("Failed to process command.");
+  }
+}
+
+export async function agentCommunicate(
+  senderId: string,
+  receiverId: string | null,
+  message: string,
+  messageType: "direct" | "broadcast" | "task" = "direct"
+): Promise<{ response: string }> {
+  const sender = await storage.getAgent(senderId);
+  if (!sender) throw new Error("Sender agent not found");
+
+  let receiver: Agent | undefined;
+  if (receiverId) {
+    receiver = await storage.getAgent(receiverId);
+    if (!receiver) throw new Error("Receiver agent not found");
+  }
+
+  // Create the message record
+  await storage.createAgentMessage({
+    companyId: sender.companyId,
+    senderId,
+    receiverId,
+    content: message,
+    messageType,
+    status: "pending"
+  });
+
+  // Log the communication
+  await storage.createActivity({
+    companyId: sender.companyId,
+    agentId: senderId,
+    activityType: "communication",
+    title: receiver ? `${sender.name} messaged ${receiver.name}` : `${sender.name} broadcast`,
+    description: message.substring(0, 150)
+  });
+
+  // If there's a specific receiver, generate their response
+  if (receiver) {
+    await storage.updateAgent(receiver.id, { status: "processing" });
+
+    try {
+      const response = await openai.chat.completions.create({
+        model: "gpt-5",
+        messages: [
+          {
+            role: "system",
+            content: receiver.systemPrompt || `You are the ${receiver.role} AI agent.`
+          },
+          {
+            role: "user",
+            content: `${sender.name} (${sender.role}) says: ${message}\n\nRespond professionally and actionably.`
+          }
+        ],
+        max_completion_tokens: 500
+      });
+
+      const responseContent = response.choices[0]?.message?.content || "Acknowledged.";
+
+      await storage.updateAgent(receiver.id, { status: "idle" });
+
+      return { response: responseContent };
+    } catch (error) {
+      await storage.updateAgent(receiver.id, { status: "idle" });
+      throw error;
+    }
+  }
+
+  return { response: "Message broadcast to all agents." };
+}
+
+export async function generateImprovement(agentId: string): Promise<InsertImprovement | null> {
+  const agent = await storage.getAgent(agentId);
+  if (!agent) return null;
+
+  // Get recent activities for context
+  const activities = await storage.getActivities(20);
+  const recentContext = activities.map(a => `${a.title}: ${a.description || ""}`).join("\n");
+
+  try {
+    const response = await openai.chat.completions.create({
+      model: "gpt-5",
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `You are the ${agent.role} AI agent analyzing system performance. 
+Suggest one improvement based on recent activities.
+Return JSON: { "category": "workflow|integration|performance|feature", "title": "brief title", "description": "detailed description", "priority": "low|medium|high|critical" }`
+        },
+        {
+          role: "user",
+          content: `Recent activities:\n${recentContext}\n\nSuggest one improvement.`
+        }
+      ],
+      max_completion_tokens: 300
+    });
+
+    const content = response.choices[0]?.message?.content;
+    if (!content) return null;
+
+    const suggestion = JSON.parse(content);
+
+    const improvement = await storage.createImprovement({
+      companyId: agent.companyId,
+      agentId: agent.id,
+      category: suggestion.category || "workflow",
+      title: suggestion.title,
+      description: suggestion.description,
+      priority: suggestion.priority || "medium",
+      status: "suggested"
+    });
+
+    await storage.createActivity({
+      companyId: agent.companyId,
+      agentId: agent.id,
+      activityType: "system",
+      title: "Improvement Suggested",
+      description: suggestion.title
+    });
+
+    return improvement;
+  } catch (error) {
+    console.error("Error generating improvement:", error);
+    return null;
+  }
+}

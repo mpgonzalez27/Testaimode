@@ -1,38 +1,220 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { 
+  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users,
+  type Company, type InsertCompany,
+  type Agent, type InsertAgent,
+  type AgentMessage, type InsertAgentMessage,
+  type Activity, type InsertActivity,
+  type Memory, type InsertMemory,
+  type Improvement, type InsertImprovement,
+  type BoardCommand, type InsertBoardCommand,
+  type User, type InsertUser
+} from "@shared/schema";
+import { db } from "./db";
+import { eq, desc, and } from "drizzle-orm";
 
 export interface IStorage {
+  // Companies
+  getCompanies(): Promise<Company[]>;
+  getCompany(id: string): Promise<Company | undefined>;
+  createCompany(data: InsertCompany): Promise<Company>;
+  updateCompany(id: string, data: Partial<InsertCompany>): Promise<Company | undefined>;
+  deleteCompany(id: string): Promise<void>;
+
+  // Agents
+  getAgents(): Promise<Agent[]>;
+  getAgentsByCompany(companyId: string): Promise<Agent[]>;
+  getAgent(id: string): Promise<Agent | undefined>;
+  createAgent(data: InsertAgent): Promise<Agent>;
+  updateAgent(id: string, data: Partial<InsertAgent>): Promise<Agent | undefined>;
+  deleteAgent(id: string): Promise<void>;
+
+  // Agent Messages
+  getAgentMessages(companyId: string): Promise<AgentMessage[]>;
+  createAgentMessage(data: InsertAgentMessage): Promise<AgentMessage>;
+  updateMessageStatus(id: string, status: string): Promise<void>;
+
+  // Activities
+  getActivities(limit?: number): Promise<Activity[]>;
+  getActivitiesByCompany(companyId: string): Promise<Activity[]>;
+  createActivity(data: InsertActivity): Promise<Activity>;
+
+  // Memories
+  getMemories(): Promise<Memory[]>;
+  getMemoriesByAgent(agentId: string): Promise<Memory[]>;
+  getMemoriesByCompany(companyId: string): Promise<Memory[]>;
+  createMemory(data: InsertMemory): Promise<Memory>;
+  updateMemory(id: string, data: Partial<InsertMemory>): Promise<Memory | undefined>;
+  deleteMemory(id: string): Promise<void>;
+
+  // Improvements
+  getImprovements(): Promise<Improvement[]>;
+  createImprovement(data: InsertImprovement): Promise<Improvement>;
+  updateImprovement(id: string, data: Partial<InsertImprovement>): Promise<Improvement | undefined>;
+
+  // Board Commands
+  getBoardCommands(limit?: number): Promise<BoardCommand[]>;
+  createBoardCommand(data: InsertBoardCommand): Promise<BoardCommand>;
+  updateBoardCommand(id: string, data: Partial<BoardCommand>): Promise<BoardCommand | undefined>;
+
+  // Users
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  createUser(data: InsertUser): Promise<User>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  // Companies
+  async getCompanies(): Promise<Company[]> {
+    return await db.select().from(companies).orderBy(desc(companies.createdAt));
   }
 
+  async getCompany(id: string): Promise<Company | undefined> {
+    const [company] = await db.select().from(companies).where(eq(companies.id, id));
+    return company;
+  }
+
+  async createCompany(data: InsertCompany): Promise<Company> {
+    const [company] = await db.insert(companies).values(data).returning();
+    return company;
+  }
+
+  async updateCompany(id: string, data: Partial<InsertCompany>): Promise<Company | undefined> {
+    const [company] = await db.update(companies).set(data).where(eq(companies.id, id)).returning();
+    return company;
+  }
+
+  async deleteCompany(id: string): Promise<void> {
+    await db.delete(companies).where(eq(companies.id, id));
+  }
+
+  // Agents
+  async getAgents(): Promise<Agent[]> {
+    return await db.select().from(agents).orderBy(desc(agents.createdAt));
+  }
+
+  async getAgentsByCompany(companyId: string): Promise<Agent[]> {
+    return await db.select().from(agents).where(eq(agents.companyId, companyId));
+  }
+
+  async getAgent(id: string): Promise<Agent | undefined> {
+    const [agent] = await db.select().from(agents).where(eq(agents.id, id));
+    return agent;
+  }
+
+  async createAgent(data: InsertAgent): Promise<Agent> {
+    const [agent] = await db.insert(agents).values(data).returning();
+    return agent;
+  }
+
+  async updateAgent(id: string, data: Partial<InsertAgent>): Promise<Agent | undefined> {
+    const [agent] = await db.update(agents).set(data).where(eq(agents.id, id)).returning();
+    return agent;
+  }
+
+  async deleteAgent(id: string): Promise<void> {
+    await db.delete(agents).where(eq(agents.id, id));
+  }
+
+  // Agent Messages
+  async getAgentMessages(companyId: string): Promise<AgentMessage[]> {
+    return await db.select().from(agentMessages).where(eq(agentMessages.companyId, companyId)).orderBy(desc(agentMessages.createdAt));
+  }
+
+  async createAgentMessage(data: InsertAgentMessage): Promise<AgentMessage> {
+    const [message] = await db.insert(agentMessages).values(data).returning();
+    return message;
+  }
+
+  async updateMessageStatus(id: string, status: string): Promise<void> {
+    await db.update(agentMessages).set({ status }).where(eq(agentMessages.id, id));
+  }
+
+  // Activities
+  async getActivities(limit = 100): Promise<Activity[]> {
+    return await db.select().from(activities).orderBy(desc(activities.createdAt)).limit(limit);
+  }
+
+  async getActivitiesByCompany(companyId: string): Promise<Activity[]> {
+    return await db.select().from(activities).where(eq(activities.companyId, companyId)).orderBy(desc(activities.createdAt));
+  }
+
+  async createActivity(data: InsertActivity): Promise<Activity> {
+    const [activity] = await db.insert(activities).values(data).returning();
+    return activity;
+  }
+
+  // Memories
+  async getMemories(): Promise<Memory[]> {
+    return await db.select().from(memories).orderBy(desc(memories.importance), desc(memories.createdAt));
+  }
+
+  async getMemoriesByAgent(agentId: string): Promise<Memory[]> {
+    return await db.select().from(memories).where(eq(memories.agentId, agentId)).orderBy(desc(memories.createdAt));
+  }
+
+  async getMemoriesByCompany(companyId: string): Promise<Memory[]> {
+    return await db.select().from(memories).where(eq(memories.companyId, companyId)).orderBy(desc(memories.createdAt));
+  }
+
+  async createMemory(data: InsertMemory): Promise<Memory> {
+    const [memory] = await db.insert(memories).values(data).returning();
+    return memory;
+  }
+
+  async updateMemory(id: string, data: Partial<InsertMemory>): Promise<Memory | undefined> {
+    const [memory] = await db.update(memories).set({ ...data, updatedAt: new Date() }).where(eq(memories.id, id)).returning();
+    return memory;
+  }
+
+  async deleteMemory(id: string): Promise<void> {
+    await db.delete(memories).where(eq(memories.id, id));
+  }
+
+  // Improvements
+  async getImprovements(): Promise<Improvement[]> {
+    return await db.select().from(improvements).orderBy(desc(improvements.createdAt));
+  }
+
+  async createImprovement(data: InsertImprovement): Promise<Improvement> {
+    const [improvement] = await db.insert(improvements).values(data).returning();
+    return improvement;
+  }
+
+  async updateImprovement(id: string, data: Partial<InsertImprovement>): Promise<Improvement | undefined> {
+    const [improvement] = await db.update(improvements).set(data).where(eq(improvements.id, id)).returning();
+    return improvement;
+  }
+
+  // Board Commands
+  async getBoardCommands(limit = 50): Promise<BoardCommand[]> {
+    return await db.select().from(boardCommands).orderBy(desc(boardCommands.createdAt)).limit(limit);
+  }
+
+  async createBoardCommand(data: InsertBoardCommand): Promise<BoardCommand> {
+    const [command] = await db.insert(boardCommands).values(data).returning();
+    return command;
+  }
+
+  async updateBoardCommand(id: string, data: Partial<BoardCommand>): Promise<BoardCommand | undefined> {
+    const [command] = await db.update(boardCommands).set(data).where(eq(boardCommands.id, id)).returning();
+    return command;
+  }
+
+  // Users
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user;
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    const [user] = await db.select().from(users).where(eq(users.username, username));
+    return user;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
+  async createUser(data: InsertUser): Promise<User> {
+    const [user] = await db.insert(users).values(data).returning();
     return user;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
