@@ -1,5 +1,5 @@
 import { 
-  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files,
+  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent,
   type Company, type InsertCompany,
   type Agent, type InsertAgent,
   type AgentMessage, type InsertAgentMessage,
@@ -8,7 +8,8 @@ import {
   type Improvement, type InsertImprovement,
   type BoardCommand, type InsertBoardCommand,
   type User, type InsertUser,
-  type File, type InsertFile
+  type File, type InsertFile,
+  type MarketingContent, type InsertMarketingContent
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and } from "drizzle-orm";
@@ -68,6 +69,14 @@ export interface IStorage {
   getFile(id: string): Promise<File | undefined>;
   createFile(data: InsertFile): Promise<File>;
   deleteFile(id: string): Promise<void>;
+
+  // Marketing Content
+  getMarketingContent(): Promise<MarketingContent[]>;
+  getMarketingContentByCompany(companyId: string): Promise<MarketingContent[]>;
+  getMarketingContentItem(id: string): Promise<MarketingContent | undefined>;
+  createMarketingContent(data: InsertMarketingContent): Promise<MarketingContent>;
+  updateMarketingContent(id: string, data: Partial<InsertMarketingContent>): Promise<MarketingContent | undefined>;
+  deleteMarketingContent(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -245,6 +254,34 @@ export class DatabaseStorage implements IStorage {
 
   async deleteFile(id: string): Promise<void> {
     await db.delete(files).where(eq(files.id, id));
+  }
+
+  // Marketing Content
+  async getMarketingContent(): Promise<MarketingContent[]> {
+    return await db.select().from(marketingContent).orderBy(desc(marketingContent.createdAt));
+  }
+
+  async getMarketingContentByCompany(companyId: string): Promise<MarketingContent[]> {
+    return await db.select().from(marketingContent).where(eq(marketingContent.companyId, companyId)).orderBy(desc(marketingContent.createdAt));
+  }
+
+  async getMarketingContentItem(id: string): Promise<MarketingContent | undefined> {
+    const [content] = await db.select().from(marketingContent).where(eq(marketingContent.id, id));
+    return content;
+  }
+
+  async createMarketingContent(data: InsertMarketingContent): Promise<MarketingContent> {
+    const [content] = await db.insert(marketingContent).values(data).returning();
+    return content;
+  }
+
+  async updateMarketingContent(id: string, data: Partial<InsertMarketingContent>): Promise<MarketingContent | undefined> {
+    const [content] = await db.update(marketingContent).set(data).where(eq(marketingContent.id, id)).returning();
+    return content;
+  }
+
+  async deleteMarketingContent(id: string): Promise<void> {
+    await db.delete(marketingContent).where(eq(marketingContent.id, id));
   }
 }
 

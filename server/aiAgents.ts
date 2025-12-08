@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { storage } from "./storage";
-import type { Agent, Company, InsertAgent, InsertActivity, InsertMemory, InsertImprovement } from "@shared/schema";
+import type { Agent, Company, InsertAgent, InsertActivity, InsertMemory, InsertImprovement, InsertMarketingContent } from "@shared/schema";
 
 // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
 const openai = new OpenAI({
@@ -531,6 +531,109 @@ Return JSON: { "category": "workflow|integration|performance|feature", "title": 
     return improvement;
   } catch (error) {
     console.error("Error generating improvement:", error);
+    return null;
+  }
+}
+
+export async function generateMarketingContent(
+  agentId: string, 
+  contentType: string, 
+  platform?: string,
+  customPrompt?: string
+): Promise<InsertMarketingContent | null> {
+  const agent = await storage.getAgent(agentId);
+  if (!agent || agent.role !== "CMO") return null;
+
+  const company = await storage.getCompany(agent.companyId);
+  if (!company) return null;
+
+  const contentTypePrompts: Record<string, string> = {
+    social_post: "Create an engaging social media post",
+    landing_page: "Write compelling landing page copy with headline, subheadline, and body text",
+    ad_copy: "Write a high-converting advertisement copy",
+    email: "Write a marketing email with subject line and body",
+    blog: "Write a blog post outline with key points"
+  };
+
+  const platformGuides: Record<string, string> = {
+    twitter: "Keep it under 280 characters, use relevant hashtags",
+    linkedin: "Professional tone, 1-3 paragraphs, industry insights",
+    facebook: "Conversational, engaging, can include call-to-action",
+    instagram: "Visual-first description, relevant hashtags, emojis allowed",
+    google_ads: "Headline max 30 chars, description max 90 chars",
+    email: "Clear subject line, scannable body, strong CTA"
+  };
+
+  const basePrompt = contentTypePrompts[contentType] || "Create marketing content";
+  const platformGuide = platform ? platformGuides[platform] || "" : "";
+
+  try {
+    await storage.updateAgent(agent.id, { status: "processing" });
+
+    const response = await openai.chat.completions.create({
+      model: "gpt-5",
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `You are the CMO AI agent for ${company.name} (${company.industry || "business"}).
+${basePrompt} for ${platform || "general use"}.
+${platformGuide}
+
+${customPrompt ? `Additional context: ${customPrompt}` : ""}
+
+Return JSON: { "title": "content title", "content": "the full marketing content", "metadata": { "targetAudience": "description", "tone": "description", "callToAction": "optional CTA" } }`
+        },
+        {
+          role: "user",
+          content: `Create ${contentType.replace("_", " ")} for ${company.name}. Company description: ${company.description || "A growing business"}`
+        }
+      ],
+      max_completion_tokens: 1000
+    });
+
+    await storage.updateAgent(agent.id, { status: "idle" });
+
+    const responseContent = response.choices[0]?.message?.content;
+    if (!responseContent) return null;
+
+    let generated: { title?: string; content?: string; metadata?: Record<string, unknown> };
+    try {
+      generated = JSON.parse(responseContent);
+    } catch (parseError) {
+      console.error("Failed to parse marketing content JSON:", parseError);
+      return null;
+    }
+
+    // Validate required fields
+    if (!generated.title || !generated.content) {
+      console.error("Marketing content missing required fields:", generated);
+      return null;
+    }
+
+    const marketingItem = await storage.createMarketingContent({
+      companyId: company.id,
+      agentId: agent.id,
+      contentType,
+      title: generated.title,
+      content: generated.content,
+      platform: platform || null,
+      status: "draft",
+      metadata: generated.metadata || {}
+    });
+
+    await storage.createActivity({
+      companyId: company.id,
+      agentId: agent.id,
+      activityType: "task",
+      title: `Created ${contentType.replace("_", " ")}`,
+      description: generated.title
+    });
+
+    return marketingItem;
+  } catch (error) {
+    console.error("Error generating marketing content:", error);
+    await storage.updateAgent(agent.id, { status: "idle" });
     return null;
   }
 }

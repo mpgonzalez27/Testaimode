@@ -174,6 +174,31 @@ export const filesRelations = relations(files, ({ one }) => ({
   }),
 }));
 
+// Marketing content - AI-generated marketing materials
+export const marketingContent = pgTable("marketing_content", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").references(() => companies.id, { onDelete: "cascade" }),
+  agentId: varchar("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  contentType: text("content_type").notNull(), // social_post, landing_page, ad_copy, email, blog
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  platform: text("platform"), // twitter, linkedin, facebook, instagram, google_ads, email
+  status: text("status").notNull().default("draft"), // draft, reviewed, approved, published
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const marketingContentRelations = relations(marketingContent, ({ one }) => ({
+  company: one(companies, {
+    fields: [marketingContent.companyId],
+    references: [companies.id],
+  }),
+  agent: one(agents, {
+    fields: [marketingContent.agentId],
+    references: [agents.id],
+  }),
+}));
+
 // Users table (basic auth)
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -190,6 +215,7 @@ export const insertMemorySchema = createInsertSchema(memories).omit({ id: true, 
 export const insertImprovementSchema = createInsertSchema(improvements).omit({ id: true, createdAt: true });
 export const insertBoardCommandSchema = createInsertSchema(boardCommands).omit({ id: true, createdAt: true, completedAt: true });
 export const insertFileSchema = createInsertSchema(files).omit({ id: true, createdAt: true });
+export const insertMarketingContentSchema = createInsertSchema(marketingContent).omit({ id: true, createdAt: true });
 export const insertUserSchema = createInsertSchema(users).pick({ username: true, password: true });
 
 // Types
@@ -216,6 +242,9 @@ export type InsertBoardCommand = z.infer<typeof insertBoardCommandSchema>;
 
 export type File = typeof files.$inferSelect;
 export type InsertFile = z.infer<typeof insertFileSchema>;
+
+export type MarketingContent = typeof marketingContent.$inferSelect;
+export type InsertMarketingContent = z.infer<typeof insertMarketingContentSchema>;
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;

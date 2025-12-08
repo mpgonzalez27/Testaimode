@@ -4,8 +4,8 @@ import { WebSocketServer, WebSocket } from "ws";
 import { Client } from "@replit/object-storage";
 import multer from "multer";
 import { storage } from "./storage";
-import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration } from "./aiAgents";
-import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema } from "@shared/schema";
+import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent } from "./aiAgents";
+import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema } from "@shared/schema";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } }); // 50MB limit
 
@@ -565,6 +565,116 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (error) {
       console.error("Error deleting file:", error);
       res.status(500).json({ error: "Failed to delete file" });
+    }
+  });
+
+  // ============ Marketing Content ============
+  app.get("/api/marketing-content", async (req, res) => {
+    try {
+      const content = await storage.getMarketingContent();
+      res.json(content);
+    } catch (error) {
+      console.error("Error fetching marketing content:", error);
+      res.status(500).json({ error: "Failed to fetch marketing content" });
+    }
+  });
+
+  app.get("/api/marketing-content/:id", async (req, res) => {
+    try {
+      const content = await storage.getMarketingContentItem(req.params.id);
+      if (!content) {
+        return res.status(404).json({ error: "Content not found" });
+      }
+      res.json(content);
+    } catch (error) {
+      console.error("Error fetching marketing content:", error);
+      res.status(500).json({ error: "Failed to fetch marketing content" });
+    }
+  });
+
+  app.post("/api/marketing-content", async (req, res) => {
+    try {
+      const parsed = insertMarketingContentSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.message });
+      }
+      const content = await storage.createMarketingContent(parsed.data);
+      broadcast("marketing:created", content);
+      res.status(201).json(content);
+    } catch (error) {
+      console.error("Error creating marketing content:", error);
+      res.status(500).json({ error: "Failed to create marketing content" });
+    }
+  });
+
+  app.post("/api/marketing-content/generate", async (req, res) => {
+    try {
+      const { companyId, contentType, platform, prompt } = req.body;
+      
+      if (!companyId || !contentType) {
+        return res.status(400).json({ error: "Company ID and content type are required" });
+      }
+
+      // Find the CMO agent for this company
+      const agents = await storage.getAgentsByCompany(companyId);
+      const cmoAgent = agents.find(a => a.role === "CMO");
+      
+      if (!cmoAgent) {
+        return res.status(400).json({ error: "No CMO agent found for this company. Create a CMO agent first." });
+      }
+
+      const content = await generateMarketingContent(cmoAgent.id, contentType, platform, prompt);
+      if (!content) {
+        return res.status(500).json({ error: "Failed to generate marketing content" });
+      }
+
+      broadcast("marketing:created", content);
+      broadcast("activity:new", {});
+      res.status(201).json(content);
+    } catch (error) {
+      console.error("Error generating marketing content:", error);
+      res.status(500).json({ error: "Failed to generate marketing content" });
+    }
+  });
+
+  app.patch("/api/marketing-content/:id", async (req, res) => {
+    try {
+      const existing = await storage.getMarketingContentItem(req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: "Content not found" });
+      }
+
+      // Only allow safe fields to be updated
+      const allowedFields = ["title", "content", "status", "platform", "metadata"];
+      const validStatuses = ["draft", "reviewed", "approved", "published"];
+      const updateData: Record<string, unknown> = {};
+
+      for (const field of allowedFields) {
+        if (req.body[field] !== undefined) {
+          if (field === "status" && !validStatuses.includes(req.body.status)) {
+            return res.status(400).json({ error: `Invalid status: ${req.body.status}` });
+          }
+          updateData[field] = req.body[field];
+        }
+      }
+
+      const content = await storage.updateMarketingContent(req.params.id, updateData);
+      broadcast("marketing:updated", content);
+      res.json(content);
+    } catch (error) {
+      console.error("Error updating marketing content:", error);
+      res.status(500).json({ error: "Failed to update marketing content" });
+    }
+  });
+
+  app.delete("/api/marketing-content/:id", async (req, res) => {
+    try {
+      await storage.deleteMarketingContent(req.params.id);
+      broadcast("marketing:deleted", { id: req.params.id });
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting marketing content:", error);
+      res.status(500).json({ error: "Failed to delete marketing content" });
     }
   });
 
