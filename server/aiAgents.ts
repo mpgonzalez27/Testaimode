@@ -637,3 +637,118 @@ Return JSON: { "title": "content title", "content": "the full marketing content"
     return null;
   }
 }
+
+// Generate financial record using CFO agent
+export async function generateFinancialRecord(
+  companyId: string,
+  prompt: string
+): Promise<any | null> {
+  const company = await storage.getCompany(companyId);
+  if (!company) return null;
+
+  const agents = await storage.getAgentsByCompany(companyId);
+  const cfoAgent = agents.find(a => a.role === "CFO");
+  if (!cfoAgent) return null;
+
+  const agent = cfoAgent;
+
+  try {
+    await storage.updateAgent(agent.id, { status: "processing" });
+
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o",
+      messages: [
+        {
+          role: "system",
+          content: `You are the CFO of ${company.name}. Based on the user's request, generate a financial transaction record.
+          
+Return ONLY a JSON object with these fields:
+{
+  "transactionType": "revenue" | "expense" | "investment" | "loan" | "transfer",
+  "category": "sales" | "payroll" | "marketing" | "operations" | "legal" | "technology" | "other",
+  "amount": number (positive value),
+  "description": "brief description of the transaction",
+  "vendor": "vendor name if applicable, or null",
+  "reference": "invoice/receipt number if applicable, or null"
+}
+
+Be realistic with amounts and details based on the company industry: ${company.industry || "general"}.`
+        },
+        {
+          role: "user",
+          content: prompt
+        }
+      ],
+      max_completion_tokens: 500
+    });
+
+    await storage.updateAgent(agent.id, { status: "idle" });
+
+    const responseContent = response.choices[0]?.message?.content;
+    if (!responseContent) return null;
+
+    let generated: {
+      transactionType?: string;
+      category?: string;
+      amount?: number;
+      description?: string;
+      vendor?: string | null;
+      reference?: string | null;
+    };
+    try {
+      generated = JSON.parse(responseContent);
+    } catch (parseError) {
+      console.error("Failed to parse financial record JSON:", parseError);
+      return null;
+    }
+
+    // Validate required fields and enum values
+    const validTypes = ["revenue", "expense", "investment", "loan", "transfer"];
+    const validCategories = ["sales", "payroll", "marketing", "operations", "legal", "technology", "other"];
+
+    if (!generated.transactionType || !validTypes.includes(generated.transactionType)) {
+      console.error("Invalid transaction type:", generated.transactionType);
+      return null;
+    }
+    if (!generated.category || !validCategories.includes(generated.category)) {
+      console.error("Invalid category:", generated.category);
+      return null;
+    }
+    if (!generated.amount || typeof generated.amount !== "number" || generated.amount <= 0) {
+      console.error("Invalid amount:", generated.amount);
+      return null;
+    }
+    if (!generated.description) {
+      console.error("Missing description");
+      return null;
+    }
+
+    const transaction = await storage.createFinancialTransaction({
+      companyId: company.id,
+      agentId: agent.id,
+      transactionType: generated.transactionType,
+      category: generated.category,
+      amount: generated.amount.toFixed(2),
+      currency: "USD",
+      description: generated.description,
+      vendor: generated.vendor || null,
+      reference: generated.reference || null,
+      status: "pending",
+      transactionDate: new Date()
+    });
+
+    await storage.createActivity({
+      companyId: company.id,
+      agentId: agent.id,
+      activityType: "task",
+      title: `Recorded ${generated.transactionType}`,
+      description: `${generated.description} - $${generated.amount}`
+    });
+
+    return transaction;
+  } catch (error) {
+    console.error("Error generating financial record:", error);
+    await storage.updateAgent(agent.id, { status: "idle" });
+    return null;
+  }
+}

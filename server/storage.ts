@@ -1,5 +1,5 @@
 import { 
-  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent,
+  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent, financialTransactions,
   type Company, type InsertCompany,
   type Agent, type InsertAgent,
   type AgentMessage, type InsertAgentMessage,
@@ -9,7 +9,8 @@ import {
   type BoardCommand, type InsertBoardCommand,
   type User, type InsertUser,
   type File, type InsertFile,
-  type MarketingContent, type InsertMarketingContent
+  type MarketingContent, type InsertMarketingContent,
+  type FinancialTransaction, type InsertFinancialTransaction
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and } from "drizzle-orm";
@@ -77,6 +78,14 @@ export interface IStorage {
   createMarketingContent(data: InsertMarketingContent): Promise<MarketingContent>;
   updateMarketingContent(id: string, data: Partial<InsertMarketingContent>): Promise<MarketingContent | undefined>;
   deleteMarketingContent(id: string): Promise<void>;
+
+  // Financial Transactions
+  getFinancialTransactions(): Promise<FinancialTransaction[]>;
+  getFinancialTransactionsByCompany(companyId: string): Promise<FinancialTransaction[]>;
+  getFinancialTransaction(id: string): Promise<FinancialTransaction | undefined>;
+  createFinancialTransaction(data: InsertFinancialTransaction): Promise<FinancialTransaction>;
+  updateFinancialTransaction(id: string, data: Partial<InsertFinancialTransaction>): Promise<FinancialTransaction | undefined>;
+  deleteFinancialTransaction(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -282,6 +291,34 @@ export class DatabaseStorage implements IStorage {
 
   async deleteMarketingContent(id: string): Promise<void> {
     await db.delete(marketingContent).where(eq(marketingContent.id, id));
+  }
+
+  // Financial Transactions
+  async getFinancialTransactions(): Promise<FinancialTransaction[]> {
+    return await db.select().from(financialTransactions).orderBy(desc(financialTransactions.transactionDate));
+  }
+
+  async getFinancialTransactionsByCompany(companyId: string): Promise<FinancialTransaction[]> {
+    return await db.select().from(financialTransactions).where(eq(financialTransactions.companyId, companyId)).orderBy(desc(financialTransactions.transactionDate));
+  }
+
+  async getFinancialTransaction(id: string): Promise<FinancialTransaction | undefined> {
+    const [transaction] = await db.select().from(financialTransactions).where(eq(financialTransactions.id, id));
+    return transaction;
+  }
+
+  async createFinancialTransaction(data: InsertFinancialTransaction): Promise<FinancialTransaction> {
+    const [transaction] = await db.insert(financialTransactions).values(data).returning();
+    return transaction;
+  }
+
+  async updateFinancialTransaction(id: string, data: Partial<InsertFinancialTransaction>): Promise<FinancialTransaction | undefined> {
+    const [transaction] = await db.update(financialTransactions).set(data).where(eq(financialTransactions.id, id)).returning();
+    return transaction;
+  }
+
+  async deleteFinancialTransaction(id: string): Promise<void> {
+    await db.delete(financialTransactions).where(eq(financialTransactions.id, id));
   }
 }
 

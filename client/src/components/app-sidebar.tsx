@@ -8,6 +8,7 @@ import {
   Lightbulb,
   BarChart3,
   Megaphone,
+  Receipt,
   FolderOpen,
   Settings,
   Zap
@@ -69,6 +70,11 @@ const insightNavItems = [
     title: "Marketing",
     url: "/marketing",
     icon: Megaphone,
+  },
+  {
+    title: "Accounting",
+    url: "/accounting",
+    icon: Receipt,
   },
   {
     title: "Files",

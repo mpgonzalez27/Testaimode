@@ -4,8 +4,9 @@ import { WebSocketServer, WebSocket } from "ws";
 import { Client } from "@replit/object-storage";
 import multer from "multer";
 import { storage } from "./storage";
-import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent } from "./aiAgents";
-import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema } from "@shared/schema";
+import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord } from "./aiAgents";
+import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema } from "@shared/schema";
+import { z } from "zod";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } }); // 50MB limit
 
@@ -675,6 +676,208 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (error) {
       console.error("Error deleting marketing content:", error);
       res.status(500).json({ error: "Failed to delete marketing content" });
+    }
+  });
+
+  // Financial Transactions (Accounting)
+  app.get("/api/financial-transactions", async (req, res) => {
+    try {
+      const transactions = await storage.getFinancialTransactions();
+      res.json(transactions);
+    } catch (error) {
+      console.error("Error fetching financial transactions:", error);
+      res.status(500).json({ error: "Failed to fetch financial transactions" });
+    }
+  });
+
+  app.get("/api/financial-transactions/company/:companyId", async (req, res) => {
+    try {
+      const transactions = await storage.getFinancialTransactionsByCompany(req.params.companyId);
+      res.json(transactions);
+    } catch (error) {
+      console.error("Error fetching company transactions:", error);
+      res.status(500).json({ error: "Failed to fetch company transactions" });
+    }
+  });
+
+  app.get("/api/financial-transactions/:id", async (req, res) => {
+    try {
+      const transaction = await storage.getFinancialTransaction(req.params.id);
+      if (!transaction) {
+        return res.status(404).json({ error: "Transaction not found" });
+      }
+      res.json(transaction);
+    } catch (error) {
+      console.error("Error fetching transaction:", error);
+      res.status(500).json({ error: "Failed to fetch transaction" });
+    }
+  });
+
+  app.post("/api/financial-transactions", async (req, res) => {
+    try {
+      // Extended schema with enum validation and amount coercion
+      const validTypes = ["revenue", "expense", "investment", "loan", "transfer"] as const;
+      const validCategories = ["sales", "payroll", "marketing", "operations", "legal", "technology", "other"] as const;
+      const validStatuses = ["pending", "approved", "completed", "rejected"] as const;
+
+      const createTransactionSchema = insertFinancialTransactionSchema.extend({
+        transactionType: z.enum(validTypes),
+        category: z.enum(validCategories),
+        status: z.enum(validStatuses).optional().default("pending"),
+        amount: z.string().refine(val => {
+          const num = parseFloat(val);
+          return Number.isFinite(num) && num > 0;
+        }, { message: "Amount must be a positive number" }),
+        currency: z.string().optional().default("USD"),
+        metadata: z.record(z.unknown()).optional().default({})
+      });
+
+      const parseResult = createTransactionSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          error: "Validation failed", 
+          details: parseResult.error.errors.map(e => e.message).join(", ")
+        });
+      }
+
+      const validData = parseResult.data;
+      const amount = parseFloat(validData.amount);
+
+      const transaction = await storage.createFinancialTransaction({
+        companyId: validData.companyId ?? null,
+        agentId: validData.agentId ?? null,
+        transactionType: validData.transactionType,
+        category: validData.category,
+        amount: amount.toFixed(2),
+        currency: validData.currency,
+        description: validData.description,
+        vendor: validData.vendor ?? null,
+        reference: validData.reference ?? null,
+        status: validData.status,
+        transactionDate: validData.transactionDate ?? new Date(),
+        metadata: validData.metadata ?? {}
+      });
+      broadcast("transaction:created", transaction);
+      res.status(201).json(transaction);
+    } catch (error) {
+      console.error("Error creating transaction:", error);
+      res.status(500).json({ error: "Failed to create transaction" });
+    }
+  });
+
+  app.post("/api/financial-transactions/generate", async (req, res) => {
+    try {
+      const { companyId, prompt } = req.body;
+      if (!companyId || !prompt) {
+        return res.status(400).json({ error: "companyId and prompt are required" });
+      }
+
+      const result = await generateFinancialRecord(companyId, prompt);
+      if (!result) {
+        return res.status(500).json({ error: "Failed to generate financial record" });
+      }
+
+      broadcast("transaction:created", result);
+      res.status(201).json(result);
+    } catch (error) {
+      console.error("Error generating financial record:", error);
+      res.status(500).json({ error: "Failed to generate financial record" });
+    }
+  });
+
+  app.patch("/api/financial-transactions/:id", async (req, res) => {
+    try {
+      const existing = await storage.getFinancialTransaction(req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: "Transaction not found" });
+      }
+
+      // Only allow safe fields to be updated (not companyId, agentId, id)
+      const allowedFields = ["description", "vendor", "reference", "status", "metadata"];
+      const validStatuses = ["pending", "approved", "completed", "rejected"];
+      
+      // Status transition validation
+      const validTransitions: Record<string, string[]> = {
+        pending: ["approved", "rejected"],
+        approved: ["completed", "rejected"],
+        completed: [],
+        rejected: []
+      };
+
+      const updateData: Record<string, unknown> = {};
+
+      for (const field of allowedFields) {
+        if (req.body[field] !== undefined) {
+          if (field === "status") {
+            if (!validStatuses.includes(req.body.status)) {
+              return res.status(400).json({ error: `Invalid status: ${req.body.status}` });
+            }
+            const allowed = validTransitions[existing.status] || [];
+            if (!allowed.includes(req.body.status)) {
+              return res.status(400).json({ 
+                error: `Cannot transition from ${existing.status} to ${req.body.status}` 
+              });
+            }
+          }
+          updateData[field] = req.body[field];
+        }
+      }
+
+      const transaction = await storage.updateFinancialTransaction(req.params.id, updateData);
+      broadcast("transaction:updated", transaction);
+      res.json(transaction);
+    } catch (error) {
+      console.error("Error updating transaction:", error);
+      res.status(500).json({ error: "Failed to update transaction" });
+    }
+  });
+
+  app.delete("/api/financial-transactions/:id", async (req, res) => {
+    try {
+      await storage.deleteFinancialTransaction(req.params.id);
+      broadcast("transaction:deleted", { id: req.params.id });
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting transaction:", error);
+      res.status(500).json({ error: "Failed to delete transaction" });
+    }
+  });
+
+  // Financial summary endpoint
+  app.get("/api/financial-summary/:companyId", async (req, res) => {
+    try {
+      const transactions = await storage.getFinancialTransactionsByCompany(req.params.companyId);
+      
+      const summary = {
+        totalRevenue: 0,
+        totalExpenses: 0,
+        netIncome: 0,
+        pendingTransactions: 0,
+        byCategory: {} as Record<string, number>,
+      };
+
+      for (const t of transactions) {
+        const parsed = parseFloat(t.amount);
+        const amount = Number.isFinite(parsed) ? parsed : 0;
+        if (t.transactionType === "revenue") {
+          summary.totalRevenue += amount;
+        } else if (t.transactionType === "expense") {
+          summary.totalExpenses += amount;
+        }
+        if (t.status === "pending") {
+          summary.pendingTransactions++;
+        }
+        if (!summary.byCategory[t.category]) {
+          summary.byCategory[t.category] = 0;
+        }
+        summary.byCategory[t.category] += t.transactionType === "expense" ? -amount : amount;
+      }
+
+      summary.netIncome = summary.totalRevenue - summary.totalExpenses;
+      res.json(summary);
+    } catch (error) {
+      console.error("Error fetching financial summary:", error);
+      res.status(500).json({ error: "Failed to fetch financial summary" });
     }
   });
 

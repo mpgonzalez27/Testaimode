@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, jsonb, boolean, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, jsonb, boolean, integer, decimal } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations } from "drizzle-orm";
@@ -199,6 +199,35 @@ export const marketingContentRelations = relations(marketingContent, ({ one }) =
   }),
 }));
 
+// Financial transactions - accounting records for companies
+export const financialTransactions = pgTable("financial_transactions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").references(() => companies.id, { onDelete: "cascade" }),
+  agentId: varchar("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  transactionType: text("transaction_type").notNull(), // revenue, expense, investment, loan, transfer
+  category: text("category").notNull(), // sales, payroll, marketing, operations, legal, technology, other
+  amount: decimal("amount", { precision: 12, scale: 2 }).notNull(),
+  currency: text("currency").notNull().default("USD"),
+  description: text("description").notNull(),
+  vendor: text("vendor"),
+  reference: text("reference"), // invoice number, receipt number, etc.
+  status: text("status").notNull().default("pending"), // pending, approved, completed, rejected
+  transactionDate: timestamp("transaction_date").defaultNow().notNull(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const financialTransactionsRelations = relations(financialTransactions, ({ one }) => ({
+  company: one(companies, {
+    fields: [financialTransactions.companyId],
+    references: [companies.id],
+  }),
+  agent: one(agents, {
+    fields: [financialTransactions.agentId],
+    references: [agents.id],
+  }),
+}));
+
 // Users table (basic auth)
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -216,6 +245,7 @@ export const insertImprovementSchema = createInsertSchema(improvements).omit({ i
 export const insertBoardCommandSchema = createInsertSchema(boardCommands).omit({ id: true, createdAt: true, completedAt: true });
 export const insertFileSchema = createInsertSchema(files).omit({ id: true, createdAt: true });
 export const insertMarketingContentSchema = createInsertSchema(marketingContent).omit({ id: true, createdAt: true });
+export const insertFinancialTransactionSchema = createInsertSchema(financialTransactions).omit({ id: true, createdAt: true });
 export const insertUserSchema = createInsertSchema(users).pick({ username: true, password: true });
 
 // Types
@@ -245,6 +275,9 @@ export type InsertFile = z.infer<typeof insertFileSchema>;
 
 export type MarketingContent = typeof marketingContent.$inferSelect;
 export type InsertMarketingContent = z.infer<typeof insertMarketingContentSchema>;
+
+export type FinancialTransaction = typeof financialTransactions.$inferSelect;
+export type InsertFinancialTransaction = z.infer<typeof insertFinancialTransactionSchema>;
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
