@@ -1,9 +1,22 @@
 import type { Express } from "express";
 import type { Server } from "http";
 import { WebSocketServer, WebSocket } from "ws";
+import { Client } from "@replit/object-storage";
+import multer from "multer";
 import { storage } from "./storage";
-import { processCommand, createAgentForRole, agentCommunicate, generateImprovement } from "./aiAgents";
+import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration } from "./aiAgents";
 import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema } from "@shared/schema";
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } }); // 50MB limit
+
+// Lazy initialization of object storage client
+let objectStorage: Client | null = null;
+function getObjectStorage(): Client {
+  if (!objectStorage) {
+    objectStorage = new Client();
+  }
+  return objectStorage;
+}
 
 // Store WebSocket connections for real-time updates
 const clients: Set<WebSocket> = new Set();
@@ -169,10 +182,51 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const { receiverId, message, messageType } = req.body;
       const response = await agentCommunicate(req.params.id, receiverId, message, messageType);
       broadcast("agent:communication", { senderId: req.params.id, receiverId, message });
+      broadcast("activity:new", {});
       res.json(response);
     } catch (error) {
       console.error("Error in agent communication:", error);
       res.status(500).json({ error: "Failed to communicate" });
+    }
+  });
+
+  // Agent collaboration - initiate multi-agent task
+  app.post("/api/companies/:id/collaborate", async (req, res) => {
+    try {
+      const { taskDescription, initiatorRole } = req.body;
+      if (!taskDescription) {
+        return res.status(400).json({ error: "Task description is required" });
+      }
+
+      const result = await initiateAgentCollaboration(req.params.id, taskDescription, initiatorRole);
+      broadcast("activity:new", {});
+      res.json(result);
+    } catch (error: any) {
+      console.error("Error in agent collaboration:", error);
+      res.status(500).json({ error: error.message || "Failed to initiate collaboration" });
+    }
+  });
+
+  // Process pending agent messages
+  app.post("/api/messages/process", async (req, res) => {
+    try {
+      await processMessageQueue();
+      broadcast("activity:new", {});
+      res.json({ success: true, message: "Message queue processed" });
+    } catch (error) {
+      console.error("Error processing message queue:", error);
+      res.status(500).json({ error: "Failed to process message queue" });
+    }
+  });
+
+  // Get agent messages for a company
+  app.get("/api/companies/:id/messages", async (req, res) => {
+    try {
+      const messages = await storage.getAgentMessages(req.params.id);
+      res.json(messages);
+    } catch (error) {
+      console.error("Error fetching messages:", error);
+      res.status(500).json({ error: "Failed to fetch messages" });
     }
   });
 
@@ -289,7 +343,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  // Generate improvement from agent
+  // Generate improvement from specific agent
   app.post("/api/agents/:id/suggest-improvement", async (req, res) => {
     try {
       const improvement = await generateImprovement(req.params.id);
@@ -301,6 +355,34 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (error) {
       console.error("Error generating improvement:", error);
       res.status(500).json({ error: "Failed to generate improvement" });
+    }
+  });
+
+  // Generate improvements from all agents
+  app.post("/api/improvements/generate", async (req, res) => {
+    try {
+      const agents = await storage.getAgents();
+      if (agents.length === 0) {
+        return res.json({ message: "No agents available to generate improvements", count: 0 });
+      }
+
+      // Pick one random agent to generate an improvement
+      const randomAgent = agents[Math.floor(Math.random() * agents.length)];
+      const improvement = await generateImprovement(randomAgent.id);
+      
+      if (improvement) {
+        broadcast("improvement:created", improvement);
+        broadcast("activity:new", {});
+        res.json({ 
+          message: `${randomAgent.name} analyzed the system and suggested an improvement`,
+          improvement 
+        });
+      } else {
+        res.json({ message: "No new improvements identified at this time" });
+      }
+    } catch (error) {
+      console.error("Error generating improvements:", error);
+      res.status(500).json({ error: "Failed to generate improvements" });
     }
   });
 
@@ -361,6 +443,128 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (error: any) {
       console.error("Error processing command:", error);
       res.status(500).json({ error: error.message || "Failed to process command" });
+    }
+  });
+
+  // ============ Files ============
+  app.get("/api/files", async (req, res) => {
+    try {
+      const files = await storage.getFiles();
+      res.json(files);
+    } catch (error) {
+      console.error("Error fetching files:", error);
+      res.status(500).json({ error: "Failed to fetch files" });
+    }
+  });
+
+  app.get("/api/files/:id", async (req, res) => {
+    try {
+      const file = await storage.getFile(req.params.id);
+      if (!file) {
+        return res.status(404).json({ error: "File not found" });
+      }
+      res.json(file);
+    } catch (error) {
+      console.error("Error fetching file:", error);
+      res.status(500).json({ error: "Failed to fetch file" });
+    }
+  });
+
+  app.get("/api/files/:id/download", async (req, res) => {
+    try {
+      const file = await storage.getFile(req.params.id);
+      if (!file) {
+        return res.status(404).json({ error: "File not found" });
+      }
+
+      const { ok, value, error } = await getObjectStorage().downloadAsBytes(file.path);
+      if (!ok) {
+        console.error("Download failed:", error);
+        return res.status(500).json({ error: "Failed to download file" });
+      }
+
+      res.setHeader("Content-Type", file.mimeType || "application/octet-stream");
+      res.setHeader("Content-Disposition", `attachment; filename="${file.name}"`);
+      res.send(Buffer.from(value));
+    } catch (error) {
+      console.error("Error downloading file:", error);
+      res.status(500).json({ error: "Failed to download file" });
+    }
+  });
+
+  app.post("/api/files/upload", upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      const { companyId, agentId, category, isPublic } = req.body;
+      const fileName = req.file.originalname;
+      const fileBuffer = req.file.buffer;
+      const mimeType = req.file.mimetype;
+      const size = req.file.size;
+
+      // Determine storage path
+      const basePath = isPublic === "true" ? "public" : ".private";
+      const timestamp = Date.now();
+      const storagePath = `${basePath}/${timestamp}-${fileName}`;
+
+      // Upload to object storage
+      const { ok, error } = await getObjectStorage().uploadFromBytes(storagePath, fileBuffer);
+      if (!ok) {
+        console.error("Upload failed:", error);
+        return res.status(500).json({ error: "Failed to upload file to storage" });
+      }
+
+      // Save file record to database
+      const file = await storage.createFile({
+        companyId: companyId || null,
+        agentId: agentId || null,
+        name: fileName,
+        path: storagePath,
+        mimeType,
+        size,
+        category: category || "document",
+        isPublic: isPublic === "true"
+      });
+
+      // Log activity
+      await storage.createActivity({
+        companyId: companyId || undefined,
+        agentId: agentId || undefined,
+        activityType: "system",
+        title: "File uploaded",
+        description: `${fileName} was uploaded`
+      });
+
+      broadcast("file:created", file);
+      res.status(201).json(file);
+    } catch (error) {
+      console.error("Error uploading file:", error);
+      res.status(500).json({ error: "Failed to upload file" });
+    }
+  });
+
+  app.delete("/api/files/:id", async (req, res) => {
+    try {
+      const file = await storage.getFile(req.params.id);
+      if (!file) {
+        return res.status(404).json({ error: "File not found" });
+      }
+
+      // Delete from object storage
+      const { ok, error } = await getObjectStorage().delete(file.path);
+      if (!ok) {
+        console.error("Delete from storage failed:", error);
+      }
+
+      // Delete from database
+      await storage.deleteFile(req.params.id);
+      broadcast("file:deleted", { id: req.params.id });
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting file:", error);
+      res.status(500).json({ error: "Failed to delete file" });
     }
   });
 

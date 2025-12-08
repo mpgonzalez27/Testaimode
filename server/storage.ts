@@ -1,5 +1,5 @@
 import { 
-  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users,
+  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files,
   type Company, type InsertCompany,
   type Agent, type InsertAgent,
   type AgentMessage, type InsertAgentMessage,
@@ -7,7 +7,8 @@ import {
   type Memory, type InsertMemory,
   type Improvement, type InsertImprovement,
   type BoardCommand, type InsertBoardCommand,
-  type User, type InsertUser
+  type User, type InsertUser,
+  type File, type InsertFile
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and } from "drizzle-orm";
@@ -60,6 +61,13 @@ export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(data: InsertUser): Promise<User>;
+
+  // Files
+  getFiles(): Promise<File[]>;
+  getFilesByCompany(companyId: string): Promise<File[]>;
+  getFile(id: string): Promise<File | undefined>;
+  createFile(data: InsertFile): Promise<File>;
+  deleteFile(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -214,6 +222,29 @@ export class DatabaseStorage implements IStorage {
   async createUser(data: InsertUser): Promise<User> {
     const [user] = await db.insert(users).values(data).returning();
     return user;
+  }
+
+  // Files
+  async getFiles(): Promise<File[]> {
+    return await db.select().from(files).orderBy(desc(files.createdAt));
+  }
+
+  async getFilesByCompany(companyId: string): Promise<File[]> {
+    return await db.select().from(files).where(eq(files.companyId, companyId)).orderBy(desc(files.createdAt));
+  }
+
+  async getFile(id: string): Promise<File | undefined> {
+    const [file] = await db.select().from(files).where(eq(files.id, id));
+    return file;
+  }
+
+  async createFile(data: InsertFile): Promise<File> {
+    const [file] = await db.insert(files).values(data).returning();
+    return file;
+  }
+
+  async deleteFile(id: string): Promise<void> {
+    await db.delete(files).where(eq(files.id, id));
   }
 }
 

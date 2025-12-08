@@ -15,6 +15,7 @@ import Agents from "@/pages/agents";
 import Activity from "@/pages/activity";
 import Memory from "@/pages/memory";
 import Improvements from "@/pages/improvements";
+import Analytics from "@/pages/analytics";
 import Files from "@/pages/files";
 import Settings from "@/pages/settings";
 import NotFound from "@/pages/not-found";
@@ -35,6 +36,7 @@ function Router() {
       <Route path="/activity" component={Activity} />
       <Route path="/memory" component={Memory} />
       <Route path="/improvements" component={Improvements} />
+      <Route path="/analytics" component={Analytics} />
       <Route path="/files" component={Files} />
       <Route path="/settings" component={Settings} />
       <Route component={NotFound} />

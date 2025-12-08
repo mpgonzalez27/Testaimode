@@ -149,6 +149,31 @@ export const boardCommands = pgTable("board_commands", {
   completedAt: timestamp("completed_at"),
 });
 
+// Files - stored in object storage
+export const files = pgTable("files", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").references(() => companies.id, { onDelete: "cascade" }),
+  agentId: varchar("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  path: text("path").notNull(),
+  mimeType: text("mime_type"),
+  size: integer("size"),
+  category: text("category").notNull().default("document"), // document, marketing, code, other
+  isPublic: boolean("is_public").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const filesRelations = relations(files, ({ one }) => ({
+  company: one(companies, {
+    fields: [files.companyId],
+    references: [companies.id],
+  }),
+  agent: one(agents, {
+    fields: [files.agentId],
+    references: [agents.id],
+  }),
+}));
+
 // Users table (basic auth)
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -164,6 +189,7 @@ export const insertActivitySchema = createInsertSchema(activities).omit({ id: tr
 export const insertMemorySchema = createInsertSchema(memories).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertImprovementSchema = createInsertSchema(improvements).omit({ id: true, createdAt: true });
 export const insertBoardCommandSchema = createInsertSchema(boardCommands).omit({ id: true, createdAt: true, completedAt: true });
+export const insertFileSchema = createInsertSchema(files).omit({ id: true, createdAt: true });
 export const insertUserSchema = createInsertSchema(users).pick({ username: true, password: true });
 
 // Types
@@ -187,6 +213,9 @@ export type InsertImprovement = z.infer<typeof insertImprovementSchema>;
 
 export type BoardCommand = typeof boardCommands.$inferSelect;
 export type InsertBoardCommand = z.infer<typeof insertBoardCommandSchema>;
+
+export type File = typeof files.$inferSelect;
+export type InsertFile = z.infer<typeof insertFileSchema>;
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;

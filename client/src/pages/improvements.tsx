@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Lightbulb, Search, Bot, Building2, CheckCircle, XCircle, Clock } from "lucide-react";
+import { Lightbulb, Search, Bot, Building2, CheckCircle, XCircle, Clock, Sparkles, RefreshCw } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -57,7 +57,24 @@ export default function ImprovementsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/improvements"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/activities"] });
       toast({ title: "Status updated" });
+    },
+  });
+
+  const generateImprovements = useMutation({
+    mutationFn: async () => {
+      const response = await fetch("/api/improvements/generate", { method: "POST" });
+      if (!response.ok) throw new Error("Failed to generate improvements");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/improvements"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/activities"] });
+      toast({ title: data.message || "Improvements generated" });
+    },
+    onError: () => {
+      toast({ title: "Failed to generate improvements", variant: "destructive" });
     },
   });
 
@@ -76,13 +93,32 @@ export default function ImprovementsPage() {
   return (
     <div className="flex-1 overflow-auto">
       <div className="p-6 space-y-6">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight" data-testid="text-page-title">
-            Improvements
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            System improvement suggestions from agents
-          </p>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight" data-testid="text-page-title">
+              Improvements
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              System improvement suggestions from agents
+            </p>
+          </div>
+          <Button
+            onClick={() => generateImprovements.mutate()}
+            disabled={generateImprovements.isPending || agents.length === 0}
+            data-testid="button-generate-improvements"
+          >
+            {generateImprovements.isPending ? (
+              <>
+                <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                Analyzing...
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-4 w-4 mr-2" />
+                Generate Insights
+              </>
+            )}
+          </Button>
         </div>
 
         <div className="flex items-center gap-4 flex-wrap">

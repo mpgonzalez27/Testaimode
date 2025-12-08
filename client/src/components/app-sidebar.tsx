@@ -6,6 +6,7 @@ import {
   Activity, 
   Brain, 
   Lightbulb,
+  BarChart3,
   FolderOpen,
   Settings,
   Zap
@@ -57,6 +58,11 @@ const insightNavItems = [
     title: "Improvements",
     url: "/improvements",
     icon: Lightbulb,
+  },
+  {
+    title: "Analytics",
+    url: "/analytics",
+    icon: BarChart3,
   },
   {
     title: "Files",

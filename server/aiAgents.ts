@@ -320,6 +320,164 @@ export async function agentCommunicate(
   return { response: "Message broadcast to all agents." };
 }
 
+// Process pending messages in the queue - agents respond to each other
+export async function processMessageQueue(): Promise<void> {
+  const companies = await storage.getCompanies();
+  
+  for (const company of companies) {
+    const messages = await storage.getAgentMessages(company.id);
+    const pendingMessages = messages.filter(m => m.status === "pending");
+
+    for (const msg of pendingMessages) {
+      if (!msg.receiverId) continue; // Skip broadcasts for now
+
+      try {
+        const sender = await storage.getAgent(msg.senderId);
+        const receiver = await storage.getAgent(msg.receiverId);
+        if (!sender || !receiver) continue;
+
+        // Mark as processing
+        await storage.updateMessageStatus(msg.id, "processing");
+
+        // Generate receiver's response
+        await storage.updateAgent(receiver.id, { status: "processing" });
+
+        const response = await openai.chat.completions.create({
+          model: "gpt-5",
+          messages: [
+            {
+              role: "system",
+              content: receiver.systemPrompt || `You are the ${receiver.role} AI agent.`
+            },
+            {
+              role: "user",
+              content: `${sender.name} (${sender.role}) says: ${msg.content}\n\nRespond professionally and actionably.`
+            }
+          ],
+          max_completion_tokens: 500
+        });
+
+        const responseContent = response.choices[0]?.message?.content || "Acknowledged.";
+
+        // Create response message
+        await storage.createAgentMessage({
+          companyId: company.id,
+          senderId: receiver.id,
+          receiverId: sender.id,
+          content: responseContent,
+          messageType: "direct",
+          status: "delivered"
+        });
+
+        // Log the response
+        await storage.createActivity({
+          companyId: company.id,
+          agentId: receiver.id,
+          activityType: "communication",
+          title: `${receiver.name} replied to ${sender.name}`,
+          description: responseContent.substring(0, 150)
+        });
+
+        // Mark original message as processed
+        await storage.updateMessageStatus(msg.id, "processed");
+        await storage.updateAgent(receiver.id, { status: "idle" });
+
+      } catch (error) {
+        console.error("Error processing message:", error);
+        await storage.updateMessageStatus(msg.id, "failed");
+      }
+    }
+  }
+}
+
+// Start a task that triggers inter-agent collaboration
+export async function initiateAgentCollaboration(
+  companyId: string,
+  taskDescription: string,
+  initiatorRole: string = "CEO"
+): Promise<{ message: string }> {
+  const agents = await storage.getAgentsByCompany(companyId);
+  const company = await storage.getCompany(companyId);
+  
+  if (!company) throw new Error("Company not found");
+  if (agents.length === 0) throw new Error("No agents found for this company");
+
+  const initiator = agents.find(a => a.role === initiatorRole) || agents[0];
+
+  try {
+    // Initiator analyzes the task and identifies who to involve
+    await storage.updateAgent(initiator.id, { status: "processing" });
+
+    const analysisResponse = await openai.chat.completions.create({
+      model: "gpt-5",
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `You are ${initiator.name}, ${initiator.role} of ${company.name}. 
+Analyze this task and determine which other executives should be involved.
+Available roles: ${agents.map(a => a.role).join(", ")}
+Return JSON: { "analysis": "your analysis", "involvedRoles": ["ROLE1", "ROLE2"], "message": "message to send to the team" }`
+        },
+        {
+          role: "user",
+          content: `Task: ${taskDescription}`
+        }
+      ],
+      max_completion_tokens: 500
+    });
+
+    const content = analysisResponse.choices[0]?.message?.content || "{}";
+    const analysis = JSON.parse(content);
+
+    // Log the analysis
+    await storage.createActivity({
+      companyId,
+      agentId: initiator.id,
+      activityType: "task",
+      title: `${initiator.role} initiated collaboration`,
+      description: analysis.analysis?.substring(0, 150) || taskDescription
+    });
+
+    // Send messages to involved agents
+    const involvedRoles = analysis.involvedRoles || [];
+    for (const role of involvedRoles) {
+      const targetAgent = agents.find(a => a.role === role);
+      if (targetAgent && targetAgent.id !== initiator.id) {
+        await storage.createAgentMessage({
+          companyId,
+          senderId: initiator.id,
+          receiverId: targetAgent.id,
+          content: analysis.message || `Please assist with: ${taskDescription}`,
+          messageType: "task",
+          status: "pending"
+        });
+
+        await storage.createActivity({
+          companyId,
+          agentId: initiator.id,
+          activityType: "communication",
+          title: `${initiator.name} delegated to ${targetAgent.name}`,
+          description: `Task: ${taskDescription.substring(0, 100)}`
+        });
+      }
+    }
+
+    await storage.updateAgent(initiator.id, { status: "idle" });
+
+    // Trigger message processing
+    await processMessageQueue();
+
+    return {
+      message: `${initiator.name} analyzed the task and coordinated with ${involvedRoles.join(", ")}. Check the activity feed for updates.`
+    };
+  } catch (error) {
+    console.error("Error in collaboration:", error);
+    await storage.updateAgent(initiator.id, { status: "idle" });
+    throw new Error("Failed to initiate agent collaboration");
+  }
+}
+
 export async function generateImprovement(agentId: string): Promise<InsertImprovement | null> {
   const agent = await storage.getAgent(agentId);
   if (!agent) return null;
