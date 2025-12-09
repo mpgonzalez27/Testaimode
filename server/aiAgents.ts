@@ -1496,7 +1496,7 @@ export async function generateCodeForProject(
     const fileContext = existingFiles.map(f => `File: ${f.path}\n\`\`\`${f.language}\n${f.content}\n\`\`\``).join("\n\n");
 
     const response = await openai.chat.completions.create({
-      model: "gpt-5",
+      model: "gpt-4o",
       messages: [
         {
           role: "system",
@@ -1523,7 +1523,7 @@ Return ONLY the code content, no explanations or markdown code blocks.`
           content: `Create or update file: ${filePath}\n\nRequirements: ${prompt}`
         }
       ],
-      max_completion_tokens: 4000
+      max_tokens: 4000
     });
 
     await storage.updateAgent(developer.id, { status: "idle" });
