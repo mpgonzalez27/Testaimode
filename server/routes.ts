@@ -7,8 +7,25 @@ import OpenAI from "openai";
 import { storage } from "./storage";
 import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord, processKickoffAnswer, createDevProject, generateCodeForProject, startAutonomousBuild } from "./aiAgents";
 import { getWorkerStatus, startBackgroundWorker, stopBackgroundWorker, setBroadcast } from "./backgroundWorker";
+import { handleRouteError, ValidationError, NotFoundError, assertDefined } from "./errors";
 import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema, insertTaskSchema, taskStatuses, taskPriorities, type Agent } from "@shared/schema";
 import { z } from "zod";
+
+// Validation schemas for endpoints that need stricter validation
+const commandSchema = z.object({
+  command: z.string().min(1, "Command is required").max(2000, "Command too long")
+});
+
+const agentCommunicateSchema = z.object({
+  receiverId: z.string().uuid().optional(),
+  message: z.string().min(1, "Message is required").max(5000, "Message too long"),
+  messageType: z.enum(["direct", "broadcast", "task"]).optional().default("direct")
+});
+
+const collaborateSchema = z.object({
+  taskDescription: z.string().min(1, "Task description is required").max(2000, "Task description too long"),
+  initiatorRole: z.string().optional()
+});
 
 const openai = new OpenAI({
   baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
@@ -270,31 +287,35 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Agent communication
   app.post("/api/agents/:id/communicate", async (req, res) => {
     try {
-      const { receiverId, message, messageType } = req.body;
-      const response = await agentCommunicate(req.params.id, receiverId, message, messageType);
+      const parsed = agentCommunicateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new ValidationError("Invalid communication request", parsed.error.errors.map(e => e.message));
+      }
+
+      const { receiverId, message, messageType } = parsed.data;
+      const response = await agentCommunicate(req.params.id, receiverId ?? null, message, messageType);
       broadcast("agent:communication", { senderId: req.params.id, receiverId, message });
       broadcast("activity:new", {});
       res.json(response);
     } catch (error) {
-      console.error("Error in agent communication:", error);
-      res.status(500).json({ error: "Failed to communicate" });
+      handleRouteError(res, error, "Failed to communicate");
     }
   });
 
   // Agent collaboration - initiate multi-agent task
   app.post("/api/companies/:id/collaborate", async (req, res) => {
     try {
-      const { taskDescription, initiatorRole } = req.body;
-      if (!taskDescription) {
-        return res.status(400).json({ error: "Task description is required" });
+      const parsed = collaborateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new ValidationError("Invalid collaboration request", parsed.error.errors.map(e => e.message));
       }
 
+      const { taskDescription, initiatorRole } = parsed.data;
       const result = await initiateAgentCollaboration(req.params.id, taskDescription, initiatorRole);
       broadcast("activity:new", {});
       res.json(result);
-    } catch (error: any) {
-      console.error("Error in agent collaboration:", error);
-      res.status(500).json({ error: error.message || "Failed to initiate collaboration" });
+    } catch (error) {
+      handleRouteError(res, error, "Failed to initiate collaboration");
     }
   });
 
@@ -490,12 +511,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.post("/api/commands", async (req, res) => {
     try {
-      const { command } = req.body;
-      if (!command) {
-        return res.status(400).json({ error: "Command is required" });
+      const parsed = commandSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new ValidationError("Invalid command", parsed.error.errors.map(e => e.message));
       }
 
-      // Create command record
+      const { command } = parsed.data;
+
       const commandRecord = await storage.createBoardCommand({
         command,
         status: "processing"
@@ -504,10 +526,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       broadcast("command:created", commandRecord);
 
       try {
-        // Process the command
         const result = await processCommand(command);
 
-        // Update command status
         await storage.updateBoardCommand(commandRecord.id, {
           status: "completed",
           result: result.message,
@@ -522,18 +542,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           message: result.message,
           company: result.company
         });
-      } catch (error: any) {
+      } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error";
         await storage.updateBoardCommand(commandRecord.id, {
           status: "failed",
-          result: error.message
+          result: errorMessage
         });
 
-        broadcast("command:failed", { id: commandRecord.id, error: error.message });
+        broadcast("command:failed", { id: commandRecord.id, error: errorMessage });
         throw error;
       }
-    } catch (error: any) {
-      console.error("Error processing command:", error);
-      res.status(500).json({ error: error.message || "Failed to process command" });
+    } catch (error) {
+      handleRouteError(res, error, "Failed to process command");
     }
   });
 

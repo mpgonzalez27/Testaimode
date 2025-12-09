@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useState } from "react";
 import { queryClient } from "@/lib/queryClient";
 
 type MessageHandler = (data: unknown) => void;
@@ -8,13 +8,38 @@ interface WebSocketMessage {
   data: unknown;
 }
 
+export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "failed";
+
+const MAX_RECONNECT_ATTEMPTS = 10;
+const INITIAL_RECONNECT_DELAY = 1000;
+const MAX_RECONNECT_DELAY = 30000;
+
 export function useWebSocket() {
   const wsRef = useRef<WebSocket | null>(null);
   const handlersRef = useRef<Map<string, MessageHandler[]>>(new Map());
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const reconnectAttemptsRef = useRef(0);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("disconnected");
+
+  const getReconnectDelay = useCallback(() => {
+    const delay = Math.min(
+      INITIAL_RECONNECT_DELAY * Math.pow(2, reconnectAttemptsRef.current),
+      MAX_RECONNECT_DELAY
+    );
+    const jitter = delay * 0.2 * Math.random();
+    return delay + jitter;
+  }, []);
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
+
+    if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+      console.error("WebSocket: Max reconnection attempts reached");
+      setConnectionStatus("failed");
+      return;
+    }
+
+    setConnectionStatus("connecting");
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${protocol}//${window.location.host}/ws`;
@@ -24,13 +49,14 @@ export function useWebSocket() {
 
       ws.onopen = () => {
         console.log("WebSocket connected");
+        reconnectAttemptsRef.current = 0;
+        setConnectionStatus("connected");
       };
 
       ws.onmessage = (event) => {
         try {
           const message: WebSocketMessage = JSON.parse(event.data);
           
-          // Invalidate relevant queries based on message type
           if (message.type.startsWith("company:")) {
             queryClient.invalidateQueries({ queryKey: ["/api/companies"] });
           }
@@ -62,7 +88,6 @@ export function useWebSocket() {
             queryClient.invalidateQueries({ queryKey: ["/api/agents"] });
           }
 
-          // Call registered handlers
           const handlers = handlersRef.current.get(message.type) || [];
           handlers.forEach((handler) => handler(message.data));
         } catch (error) {
@@ -70,9 +95,16 @@ export function useWebSocket() {
         }
       };
 
-      ws.onclose = () => {
-        console.log("WebSocket disconnected, attempting to reconnect...");
-        reconnectTimeoutRef.current = setTimeout(connect, 3000);
+      ws.onclose = (event) => {
+        setConnectionStatus("disconnected");
+        wsRef.current = null;
+        
+        if (!event.wasClean) {
+          reconnectAttemptsRef.current++;
+          const delay = getReconnectDelay();
+          console.log(`WebSocket disconnected, reconnecting in ${Math.round(delay)}ms (attempt ${reconnectAttemptsRef.current}/${MAX_RECONNECT_ATTEMPTS})`);
+          reconnectTimeoutRef.current = setTimeout(connect, delay);
+        }
       };
 
       ws.onerror = (error) => {
@@ -82,9 +114,22 @@ export function useWebSocket() {
       wsRef.current = ws;
     } catch (error) {
       console.error("Failed to connect WebSocket:", error);
-      reconnectTimeoutRef.current = setTimeout(connect, 3000);
+      reconnectAttemptsRef.current++;
+      const delay = getReconnectDelay();
+      reconnectTimeoutRef.current = setTimeout(connect, delay);
     }
-  }, []);
+  }, [getReconnectDelay]);
+
+  const reconnect = useCallback(() => {
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+    }
+    if (wsRef.current) {
+      wsRef.current.close();
+    }
+    reconnectAttemptsRef.current = 0;
+    connect();
+  }, [connect]);
 
   useEffect(() => {
     connect();
@@ -113,5 +158,5 @@ export function useWebSocket() {
     };
   }, []);
 
-  return { subscribe };
+  return { subscribe, connectionStatus, reconnect };
 }

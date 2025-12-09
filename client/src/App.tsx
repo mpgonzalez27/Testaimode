@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { Switch, Route } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -9,7 +10,8 @@ import { MobileViewProvider } from "@/lib/mobile-view";
 import { MobileToggle } from "@/components/mobile-toggle";
 import { SidebarProvider, SidebarTrigger, SidebarInset } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
-import { useWebSocket } from "@/hooks/use-websocket";
+import { useWebSocket, type ConnectionStatus } from "@/hooks/use-websocket";
+import { ConnectionStatusIndicator } from "@/components/connection-status";
 
 import Dashboard from "@/pages/dashboard";
 import Companies from "@/pages/companies";
@@ -28,10 +30,33 @@ import BoardRoom from "@/pages/board-room";
 import Settings from "@/pages/settings";
 import NotFound from "@/pages/not-found";
 
-// Component that initializes WebSocket connection
+// Context for WebSocket connection status
+interface WebSocketContextValue {
+  connectionStatus: ConnectionStatus;
+  reconnect: () => void;
+}
+
+const WebSocketContext = createContext<WebSocketContextValue>({
+  connectionStatus: "disconnected",
+  reconnect: () => {},
+});
+
+export const useWebSocketContext = () => useContext(WebSocketContext);
+
+// Component that initializes WebSocket connection and provides connection status
 function WebSocketInitializer({ children }: { children: React.ReactNode }) {
-  useWebSocket();
-  return <>{children}</>;
+  const { connectionStatus, reconnect } = useWebSocket();
+  return (
+    <WebSocketContext.Provider value={{ connectionStatus, reconnect }}>
+      {children}
+    </WebSocketContext.Provider>
+  );
+}
+
+// Header component that shows connection status
+function HeaderConnectionStatus() {
+  const { connectionStatus, reconnect } = useWebSocketContext();
+  return <ConnectionStatusIndicator status={connectionStatus} onReconnect={reconnect} />;
 }
 
 function Router() {
@@ -77,6 +102,7 @@ function App() {
                     <header className="flex h-14 items-center justify-between gap-4 border-b px-4 shrink-0">
                       <SidebarTrigger data-testid="button-sidebar-toggle" />
                       <div className="flex items-center gap-2">
+                        <HeaderConnectionStatus />
                         <MobileToggle />
                         <ThemeToggle />
                       </div>
