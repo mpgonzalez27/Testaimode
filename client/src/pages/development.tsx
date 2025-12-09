@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Plus, Code2, FolderCode, FileCode, Terminal, Play, CheckCircle2, AlertCircle, Clock, Loader2, ChevronRight } from "lucide-react";
+import { useState, useMemo } from "react";
+import { Plus, Code2, FolderCode, FileCode, Terminal, Play, CheckCircle2, AlertCircle, Clock, Loader2, ChevronRight, Eye, ExternalLink } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -232,6 +232,14 @@ export default function Development() {
                           Files
                         </TabsTrigger>
                         <TabsTrigger 
+                          value="preview" 
+                          className="px-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none"
+                          data-testid="tab-preview"
+                        >
+                          <Eye className="h-4 w-4 mr-2" />
+                          Preview
+                        </TabsTrigger>
+                        <TabsTrigger 
                           value="logs" 
                           className="px-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none"
                           data-testid="tab-logs"
@@ -289,6 +297,13 @@ export default function Development() {
                           </div>
                         )}
                       </div>
+                    </TabsContent>
+                    
+                    <TabsContent value="preview" className="m-0">
+                      <ProjectPreview 
+                        project={selectedProject} 
+                        files={files} 
+                      />
                     </TabsContent>
                     
                     <TabsContent value="logs" className="m-0">
@@ -503,5 +518,213 @@ function GenerateCodeDialog({ project, onClose }: { project: DevProject; onClose
         </Button>
       </DialogFooter>
     </DialogContent>
+  );
+}
+
+function ProjectPreview({ project, files }: { project: DevProject; files: DevFile[] }) {
+  const previewHtml = useMemo(() => {
+    if (files.length === 0) {
+      return null;
+    }
+
+    const appFile = files.find(f => f.path.includes('App.tsx') || f.path.includes('App.jsx') || f.path.includes('index.tsx'));
+    
+    const htmlContent = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${project.name} - Preview</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { 
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
+      padding: 20px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      color: #333;
+    }
+    .preview-container {
+      max-width: 800px;
+      margin: 0 auto;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+      overflow: hidden;
+    }
+    .preview-header {
+      background: #1a1a2e;
+      color: white;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .preview-header h1 { font-size: 18px; font-weight: 600; }
+    .dot { width: 12px; height: 12px; border-radius: 50%; }
+    .dot-red { background: #ff5f56; }
+    .dot-yellow { background: #ffbd2e; }
+    .dot-green { background: #27c93f; }
+    .preview-body { padding: 24px; }
+    .component-card {
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 16px;
+      background: #fafafa;
+    }
+    .component-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #374151;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .component-title::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      background: #6366f1;
+      border-radius: 2px;
+    }
+    .file-list { display: grid; gap: 8px; }
+    .file-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .file-icon { color: #6366f1; }
+    .file-path { flex: 1; font-family: monospace; color: #374151; }
+    .file-lang { 
+      font-size: 11px; 
+      background: #e5e7eb; 
+      padding: 2px 6px; 
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+    .tech-stack { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .tech-badge {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .description { color: #6b7280; font-size: 14px; line-height: 1.6; margin-bottom: 16px; }
+    .code-preview {
+      background: #1e1e1e;
+      border-radius: 8px;
+      padding: 16px;
+      margin-top: 16px;
+      overflow: auto;
+      max-height: 200px;
+    }
+    .code-preview pre {
+      font-family: 'Fira Code', monospace;
+      font-size: 12px;
+      color: #d4d4d4;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .status-in_progress { background: #dbeafe; color: #1d4ed8; }
+    .status-completed { background: #dcfce7; color: #16a34a; }
+    .status-planning { background: #fef3c7; color: #d97706; }
+  </style>
+</head>
+<body>
+  <div class="preview-container">
+    <div class="preview-header">
+      <span class="dot dot-red"></span>
+      <span class="dot dot-yellow"></span>
+      <span class="dot dot-green"></span>
+      <h1>${project.name}</h1>
+    </div>
+    <div class="preview-body">
+      <p class="description">${project.description || 'AI-generated application'}</p>
+      
+      <div class="tech-stack">
+        ${(project.techStack as string[] || ['react', 'typescript']).map(tech => 
+          '<span class="tech-badge">' + tech + '</span>'
+        ).join('')}
+        <span class="status-badge status-${project.status}">${project.status}</span>
+      </div>
+      
+      <div class="component-card" style="margin-top: 24px;">
+        <div class="component-title">Project Files (${files.length})</div>
+        <div class="file-list">
+          ${files.map(f => 
+            '<div class="file-item"><span class="file-icon">&#128196;</span><span class="file-path">' + f.path + '</span><span class="file-lang">' + f.language + '</span></div>'
+          ).join('')}
+        </div>
+      </div>
+      
+      ${appFile ? 
+        '<div class="component-card"><div class="component-title">Main Application Code</div><div class="code-preview"><pre>' + 
+        appFile.content.slice(0, 800).replace(/</g, '&lt;').replace(/>/g, '&gt;') + 
+        (appFile.content.length > 800 ? '\n\n// ... more code' : '') + 
+        '</pre></div></div>' 
+      : ''}
+    </div>
+  </div>
+</body>
+</html>
+    `;
+    
+    return htmlContent;
+  }, [project, files]);
+
+  if (files.length === 0) {
+    return (
+      <div className="h-[300px] flex flex-col items-center justify-center text-muted-foreground">
+        <Eye className="h-12 w-12 mb-3 opacity-50" />
+        <p className="text-sm font-medium">No preview available</p>
+        <p className="text-xs">Generate code files to see a preview</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-[400px] relative">
+      <div className="absolute top-2 right-2 z-10">
+        <Button 
+          size="sm" 
+          variant="outline"
+          onClick={() => {
+            const blob = new Blob([previewHtml || ''], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            window.open(url, '_blank');
+          }}
+          data-testid="button-open-preview"
+        >
+          <ExternalLink className="h-4 w-4 mr-2" />
+          Open in New Tab
+        </Button>
+      </div>
+      <iframe
+        srcDoc={previewHtml || ''}
+        className="w-full h-full border-0 rounded-b-lg"
+        title={project.name + ' Preview'}
+        sandbox="allow-scripts"
+        data-testid="preview-iframe"
+      />
+    </div>
   );
 }
