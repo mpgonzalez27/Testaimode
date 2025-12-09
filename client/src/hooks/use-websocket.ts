@@ -55,6 +55,9 @@ export function useWebSocket() {
           if (message.type.startsWith("knowledge:")) {
             queryClient.invalidateQueries({ queryKey: ["/api/knowledge"] });
           }
+          if (message.type.startsWith("task:")) {
+            queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
+          }
           if (message.type === "agent:status") {
             queryClient.invalidateQueries({ queryKey: ["/api/agents"] });
           }

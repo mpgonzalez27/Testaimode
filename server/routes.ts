@@ -6,7 +6,7 @@ import multer from "multer";
 import { storage } from "./storage";
 import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord } from "./aiAgents";
 import { getWorkerStatus, startBackgroundWorker, stopBackgroundWorker, setBroadcast } from "./backgroundWorker";
-import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema } from "@shared/schema";
+import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema, insertTaskSchema, taskStatuses, taskPriorities } from "@shared/schema";
 import { z } from "zod";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } }); // 50MB limit
@@ -1165,6 +1165,142 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (error) {
       console.error("Error deleting knowledge entry:", error);
       res.status(500).json({ error: "Failed to delete knowledge entry" });
+    }
+  });
+
+  // Tasks - trackable work items for agents
+  app.get("/api/tasks", async (req, res) => {
+    try {
+      const status = req.query.status as string | undefined;
+      const filter = req.query.filter as string | undefined;
+      const companyId = req.query.companyId as string | undefined;
+      
+      let taskList;
+      if (filter === "outstanding") {
+        taskList = await storage.getOutstandingTasks();
+      } else if (filter === "blocked") {
+        taskList = await storage.getBlockedTasks();
+      } else if (filter === "completed") {
+        const limit = parseInt(req.query.limit as string) || 50;
+        taskList = await storage.getCompletedTasks(limit);
+      } else if (status) {
+        taskList = await storage.getTasksByStatus(status);
+      } else if (companyId) {
+        taskList = await storage.getTasksByCompany(companyId);
+      } else {
+        taskList = await storage.getTasks();
+      }
+      res.json(taskList);
+    } catch (error) {
+      console.error("Error fetching tasks:", error);
+      res.status(500).json({ error: "Failed to fetch tasks" });
+    }
+  });
+
+  app.get("/api/tasks/:id", async (req, res) => {
+    try {
+      const task = await storage.getTask(req.params.id);
+      if (!task) {
+        return res.status(404).json({ error: "Task not found" });
+      }
+      res.json(task);
+    } catch (error) {
+      console.error("Error fetching task:", error);
+      res.status(500).json({ error: "Failed to fetch task" });
+    }
+  });
+
+  app.post("/api/tasks", async (req, res) => {
+    try {
+      const createTaskSchema = insertTaskSchema.extend({
+        status: z.enum(taskStatuses).optional().default("pending"),
+        priority: z.enum(taskPriorities).optional().default("medium"),
+        source: z.enum(["agent", "board", "system"]).optional().default("board"),
+        metadata: z.record(z.unknown()).optional().default({})
+      });
+
+      const parseResult = createTaskSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          error: "Validation failed", 
+          details: parseResult.error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(", ")
+        });
+      }
+
+      const validData = parseResult.data;
+      const task = await storage.createTask({
+        companyId: validData.companyId ?? null,
+        agentId: validData.agentId ?? null,
+        title: validData.title,
+        description: validData.description ?? null,
+        status: validData.status,
+        priority: validData.priority,
+        blockedReason: validData.blockedReason ?? null,
+        source: validData.source,
+        dueDate: validData.dueDate ?? null,
+        metadata: validData.metadata
+      });
+      broadcast("task:created", task);
+      res.status(201).json(task);
+    } catch (error) {
+      console.error("Error creating task:", error);
+      res.status(500).json({ error: "Failed to create task" });
+    }
+  });
+
+  app.patch("/api/tasks/:id", async (req, res) => {
+    try {
+      const existing = await storage.getTask(req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: "Task not found" });
+      }
+
+      const updateTaskSchema = z.object({
+        title: z.string().optional(),
+        description: z.string().nullable().optional(),
+        status: z.enum(taskStatuses).optional(),
+        priority: z.enum(taskPriorities).optional(),
+        blockedReason: z.string().nullable().optional(),
+        dueDate: z.string().datetime().nullable().optional(),
+        metadata: z.record(z.unknown()).optional()
+      });
+
+      const parseResult = updateTaskSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          error: "Validation failed", 
+          details: parseResult.error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(", ")
+        });
+      }
+
+      const validData = parseResult.data;
+      const updateData: Record<string, unknown> = {};
+
+      if (validData.title !== undefined) updateData.title = validData.title;
+      if (validData.description !== undefined) updateData.description = validData.description;
+      if (validData.status !== undefined) updateData.status = validData.status;
+      if (validData.priority !== undefined) updateData.priority = validData.priority;
+      if (validData.blockedReason !== undefined) updateData.blockedReason = validData.blockedReason;
+      if (validData.dueDate !== undefined) updateData.dueDate = validData.dueDate ? new Date(validData.dueDate) : null;
+      if (validData.metadata !== undefined) updateData.metadata = validData.metadata;
+
+      const task = await storage.updateTask(req.params.id, updateData);
+      broadcast("task:updated", task);
+      res.json(task);
+    } catch (error) {
+      console.error("Error updating task:", error);
+      res.status(500).json({ error: "Failed to update task" });
+    }
+  });
+
+  app.delete("/api/tasks/:id", async (req, res) => {
+    try {
+      await storage.deleteTask(req.params.id);
+      broadcast("task:deleted", { id: req.params.id });
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting task:", error);
+      res.status(500).json({ error: "Failed to delete task" });
     }
   });
 

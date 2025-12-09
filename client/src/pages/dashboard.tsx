@@ -7,6 +7,7 @@ import { CommandInterface } from "@/components/command-interface";
 import { MetricsCards } from "@/components/metrics-cards";
 import { CompanyCard } from "@/components/company-card";
 import { ActivityFeed } from "@/components/activity-feed";
+import { TaskCenter } from "@/components/task-center";
 import { CompanyCreationModal } from "@/components/company-creation-modal";
 import { AgentDetailSidebar } from "@/components/agent-detail-sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -164,13 +165,14 @@ export default function Dashboard() {
             )}
           </div>
 
-          <div className="lg:col-span-1">
+          <div className="lg:col-span-1 space-y-4">
+            <TaskCenter agents={agents} companies={companies} />
             <ActivityFeed
-              activities={activities.slice(0, 20)}
+              activities={activities.slice(0, 15)}
               agents={agents}
               companies={companies}
               isLoading={activitiesLoading}
-              maxHeight="500px"
+              maxHeight="350px"
             />
           </div>
         </div>

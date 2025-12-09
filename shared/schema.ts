@@ -304,6 +304,43 @@ export const knowledgeBaseRelations = relations(knowledgeBase, ({ one }) => ({
   }),
 }));
 
+// Task status enum values
+export const taskStatuses = ["pending", "in_progress", "blocked_user", "completed", "cancelled"] as const;
+export type TaskStatus = typeof taskStatuses[number];
+
+// Task priority enum values
+export const taskPriorities = ["low", "medium", "high", "critical"] as const;
+export type TaskPriority = typeof taskPriorities[number];
+
+// Tasks table - trackable work items for agents
+export const tasks = pgTable("tasks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").references(() => companies.id, { onDelete: "cascade" }),
+  agentId: varchar("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  status: text("status").notNull().default("pending"), // pending, in_progress, blocked_user, completed, cancelled
+  priority: text("priority").notNull().default("medium"), // low, medium, high, critical
+  blockedReason: text("blocked_reason"), // Reason for blocking if status is blocked_user
+  source: text("source").notNull().default("agent"), // agent, board, system
+  dueDate: timestamp("due_date"),
+  completedAt: timestamp("completed_at"),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const tasksRelations = relations(tasks, ({ one }) => ({
+  company: one(companies, {
+    fields: [tasks.companyId],
+    references: [companies.id],
+  }),
+  agent: one(agents, {
+    fields: [tasks.agentId],
+    references: [agents.id],
+  }),
+}));
+
 // Users table (basic auth)
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -325,6 +362,7 @@ export const insertFinancialTransactionSchema = createInsertSchema(financialTran
 export const insertCalendarEventSchema = createInsertSchema(calendarEvents).omit({ id: true, createdAt: true });
 export const insertAgentMetricSchema = createInsertSchema(agentMetrics).omit({ id: true, recordedAt: true });
 export const insertKnowledgeBaseSchema = createInsertSchema(knowledgeBase).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertTaskSchema = createInsertSchema(tasks).omit({ id: true, createdAt: true, updatedAt: true, completedAt: true });
 export const insertUserSchema = createInsertSchema(users).pick({ username: true, password: true });
 
 // Types
@@ -366,6 +404,9 @@ export type InsertAgentMetric = z.infer<typeof insertAgentMetricSchema>;
 
 export type KnowledgeEntry = typeof knowledgeBase.$inferSelect;
 export type InsertKnowledgeEntry = z.infer<typeof insertKnowledgeBaseSchema>;
+
+export type Task = typeof tasks.$inferSelect;
+export type InsertTask = z.infer<typeof insertTaskSchema>;
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;

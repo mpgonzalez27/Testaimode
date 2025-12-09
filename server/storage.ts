@@ -1,5 +1,5 @@
 import { 
-  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent, financialTransactions, calendarEvents, agentMetrics, knowledgeBase,
+  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent, financialTransactions, calendarEvents, agentMetrics, knowledgeBase, tasks,
   type Company, type InsertCompany,
   type Agent, type InsertAgent,
   type AgentMessage, type InsertAgentMessage,
@@ -13,10 +13,11 @@ import {
   type FinancialTransaction, type InsertFinancialTransaction,
   type CalendarEvent, type InsertCalendarEvent,
   type AgentMetric, type InsertAgentMetric,
-  type KnowledgeEntry, type InsertKnowledgeEntry
+  type KnowledgeEntry, type InsertKnowledgeEntry,
+  type Task, type InsertTask
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, or, inArray } from "drizzle-orm";
 
 export interface IStorage {
   // Companies
@@ -111,6 +112,18 @@ export interface IStorage {
   createKnowledgeEntry(data: InsertKnowledgeEntry): Promise<KnowledgeEntry>;
   updateKnowledgeEntry(id: string, data: Partial<InsertKnowledgeEntry>): Promise<KnowledgeEntry | undefined>;
   deleteKnowledgeEntry(id: string): Promise<void>;
+
+  // Tasks
+  getTasks(): Promise<Task[]>;
+  getTasksByStatus(status: string): Promise<Task[]>;
+  getTasksByCompany(companyId: string): Promise<Task[]>;
+  getOutstandingTasks(): Promise<Task[]>;
+  getBlockedTasks(): Promise<Task[]>;
+  getCompletedTasks(limit?: number): Promise<Task[]>;
+  getTask(id: string): Promise<Task | undefined>;
+  createTask(data: InsertTask): Promise<Task>;
+  updateTask(id: string, data: Partial<InsertTask>): Promise<Task | undefined>;
+  deleteTask(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -418,6 +431,61 @@ export class DatabaseStorage implements IStorage {
 
   async deleteKnowledgeEntry(id: string): Promise<void> {
     await db.delete(knowledgeBase).where(eq(knowledgeBase.id, id));
+  }
+
+  // Tasks
+  async getTasks(): Promise<Task[]> {
+    return await db.select().from(tasks).orderBy(desc(tasks.createdAt));
+  }
+
+  async getTasksByStatus(status: string): Promise<Task[]> {
+    return await db.select().from(tasks).where(eq(tasks.status, status)).orderBy(desc(tasks.createdAt));
+  }
+
+  async getTasksByCompany(companyId: string): Promise<Task[]> {
+    return await db.select().from(tasks).where(eq(tasks.companyId, companyId)).orderBy(desc(tasks.createdAt));
+  }
+
+  async getOutstandingTasks(): Promise<Task[]> {
+    return await db.select().from(tasks)
+      .where(inArray(tasks.status, ["pending", "in_progress"]))
+      .orderBy(desc(tasks.createdAt));
+  }
+
+  async getBlockedTasks(): Promise<Task[]> {
+    return await db.select().from(tasks)
+      .where(eq(tasks.status, "blocked_user"))
+      .orderBy(desc(tasks.createdAt));
+  }
+
+  async getCompletedTasks(limit: number = 50): Promise<Task[]> {
+    return await db.select().from(tasks)
+      .where(eq(tasks.status, "completed"))
+      .orderBy(desc(tasks.completedAt))
+      .limit(limit);
+  }
+
+  async getTask(id: string): Promise<Task | undefined> {
+    const [task] = await db.select().from(tasks).where(eq(tasks.id, id));
+    return task;
+  }
+
+  async createTask(data: InsertTask): Promise<Task> {
+    const [task] = await db.insert(tasks).values(data).returning();
+    return task;
+  }
+
+  async updateTask(id: string, data: Partial<InsertTask>): Promise<Task | undefined> {
+    const updateData: Record<string, unknown> = { ...data, updatedAt: new Date() };
+    if (data.status === "completed") {
+      updateData.completedAt = new Date();
+    }
+    const [task] = await db.update(tasks).set(updateData).where(eq(tasks.id, id)).returning();
+    return task;
+  }
+
+  async deleteTask(id: string): Promise<void> {
+    await db.delete(tasks).where(eq(tasks.id, id));
   }
 }
 
