@@ -1,5 +1,5 @@
 import { 
-  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent, financialTransactions, calendarEvents, agentMetrics, knowledgeBase, tasks, devProjects, devFiles, devLogs,
+  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent, financialTransactions, calendarEvents, agentMetrics, knowledgeBase, tasks, devProjects, devFiles, devLogs, boardRoomMessages,
   type Company, type InsertCompany,
   type Agent, type InsertAgent,
   type AgentMessage, type InsertAgentMessage,
@@ -17,7 +17,8 @@ import {
   type Task, type InsertTask,
   type DevProject, type InsertDevProject,
   type DevFile, type InsertDevFile,
-  type DevLog, type InsertDevLog
+  type DevLog, type InsertDevLog,
+  type BoardRoomMessage, type InsertBoardRoomMessage
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, or, inArray } from "drizzle-orm";
@@ -146,6 +147,11 @@ export interface IStorage {
   // Development Logs
   getDevLogs(projectId: string): Promise<DevLog[]>;
   createDevLog(data: InsertDevLog): Promise<DevLog>;
+
+  // Board Room Messages
+  getBoardRoomMessages(companyId: string): Promise<BoardRoomMessage[]>;
+  createBoardRoomMessage(data: InsertBoardRoomMessage): Promise<BoardRoomMessage>;
+  clearBoardRoomMessages(companyId: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -570,6 +576,20 @@ export class DatabaseStorage implements IStorage {
   async createDevLog(data: InsertDevLog): Promise<DevLog> {
     const [log] = await db.insert(devLogs).values(data).returning();
     return log;
+  }
+
+  // Board Room Messages
+  async getBoardRoomMessages(companyId: string): Promise<BoardRoomMessage[]> {
+    return await db.select().from(boardRoomMessages).where(eq(boardRoomMessages.companyId, companyId)).orderBy(boardRoomMessages.createdAt);
+  }
+
+  async createBoardRoomMessage(data: InsertBoardRoomMessage): Promise<BoardRoomMessage> {
+    const [message] = await db.insert(boardRoomMessages).values(data).returning();
+    return message;
+  }
+
+  async clearBoardRoomMessages(companyId: string): Promise<void> {
+    await db.delete(boardRoomMessages).where(eq(boardRoomMessages.companyId, companyId));
   }
 }
 

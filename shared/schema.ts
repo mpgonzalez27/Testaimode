@@ -418,6 +418,27 @@ export const tasksRelations = relations(tasks, ({ one }) => ({
   }),
 }));
 
+// Board room messages - chat between user (board chair) and agents
+export const boardRoomMessages = pgTable("board_room_messages", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  senderType: text("sender_type").notNull(), // "user" or "agent"
+  agentId: varchar("agent_id").references(() => agents.id, { onDelete: "cascade" }), // null if sender is user
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const boardRoomMessagesRelations = relations(boardRoomMessages, ({ one }) => ({
+  company: one(companies, {
+    fields: [boardRoomMessages.companyId],
+    references: [companies.id],
+  }),
+  agent: one(agents, {
+    fields: [boardRoomMessages.agentId],
+    references: [agents.id],
+  }),
+}));
+
 // Users table (basic auth)
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -444,6 +465,7 @@ export const insertUserSchema = createInsertSchema(users).pick({ username: true,
 export const insertDevProjectSchema = createInsertSchema(devProjects).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertDevFileSchema = createInsertSchema(devFiles).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertDevLogSchema = createInsertSchema(devLogs).omit({ id: true, createdAt: true });
+export const insertBoardRoomMessageSchema = createInsertSchema(boardRoomMessages).omit({ id: true, createdAt: true });
 
 // Types
 export type Company = typeof companies.$inferSelect;
@@ -499,3 +521,6 @@ export type InsertDevFile = z.infer<typeof insertDevFileSchema>;
 
 export type DevLog = typeof devLogs.$inferSelect;
 export type InsertDevLog = z.infer<typeof insertDevLogSchema>;
+
+export type BoardRoomMessage = typeof boardRoomMessages.$inferSelect;
+export type InsertBoardRoomMessage = z.infer<typeof insertBoardRoomMessageSchema>;
