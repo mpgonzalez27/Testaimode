@@ -12,6 +12,7 @@ import {
   Calendar,
   BookOpen,
   FolderOpen,
+  Code2,
   Settings,
   Zap
 } from "lucide-react";
@@ -44,6 +45,11 @@ const mainNavItems = [
     title: "Agents",
     url: "/agents",
     icon: Bot,
+  },
+  {
+    title: "Development",
+    url: "/development",
+    icon: Code2,
   },
   {
     title: "Activity",
