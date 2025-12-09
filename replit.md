@@ -120,7 +120,9 @@ Following Linear-inspired design with:
 - **Development Feature (December 2024)**: AI-powered software development
   - Developer agent (Sam Replit) can build software for each company
   - Development page with project tracking and code viewer
-  - Create projects with project type and tech stack configuration
+  - **Autonomous building**: Just describe what you want - Sam decides tech stack, architecture, and file structure
   - AI code generation via GPT-5 for project files
   - Build/test/deployment logs tracking
   - Project progress monitoring (0-100%)
+  - Real-time auto-refresh while building
+  - "Add Feature" button for follow-up requests after initial build

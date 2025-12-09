@@ -1146,13 +1146,13 @@ Return JSON: { "summary": "brief summary of what we learned", "nextSteps": [{ "t
   }
 }
 
-// Create a new development project
+// Create a new development project - automatically starts autonomous build
 export async function createDevProject(
   companyId: string,
   name: string,
   description: string,
   projectType: string = "web_app",
-  techStack: string[] = ["typescript", "react"]
+  techStack: string[] = []
 ): Promise<DevProject> {
   // Find or create developer agent
   const agents = await storage.getAgentsByCompany(companyId);
@@ -1167,8 +1167,8 @@ export async function createDevProject(
     agentId: developer.id,
     name,
     description,
-    projectType,
-    techStack,
+    projectType: projectType || "web_app",
+    techStack: techStack.length > 0 ? techStack : [],
     status: "planning",
     progress: 0
   });
@@ -1178,7 +1178,7 @@ export async function createDevProject(
     agentId: developer.id,
     logType: "info",
     title: "Project Created",
-    content: `New ${projectType} project "${name}" initialized with tech stack: ${techStack.join(", ")}`,
+    content: `New project "${name}" received. Sam Replit is analyzing requirements and will start building autonomously.`,
     status: "info"
   });
 
@@ -1186,11 +1186,291 @@ export async function createDevProject(
     companyId,
     agentId: developer.id,
     activityType: "task",
-    title: `Created project: ${name}`,
-    description: `Developer agent started new ${projectType} project`
+    title: `Project received: ${name}`,
+    description: `Sam Replit is analyzing the project and will start building automatically`
+  });
+
+  // Immediately start autonomous build process
+  startAutonomousBuild(project.id).catch(err => {
+    console.error("Error starting autonomous build:", err);
   });
 
   return project;
+}
+
+// Autonomous build process - Developer agent makes all decisions independently
+export async function startAutonomousBuild(projectId: string): Promise<void> {
+  const project = await storage.getDevProject(projectId);
+  if (!project) return;
+
+  const developer = project.agentId ? await storage.getAgent(project.agentId) : null;
+  const company = await storage.getCompany(project.companyId);
+
+  if (!developer || !company) return;
+
+  try {
+    await storage.updateAgent(developer.id, { status: "processing" });
+    await storage.updateDevProject(projectId, { status: "planning", progress: 5 });
+
+    await storage.createDevLog({
+      projectId,
+      agentId: developer.id,
+      logType: "info",
+      title: "Analysis Started",
+      content: `Sam Replit is analyzing "${project.name}" to determine the best approach...`,
+      status: "info"
+    });
+
+    // Step 1: Analyze project and decide on architecture
+    const analysisResponse = await openai.chat.completions.create({
+      model: "gpt-5",
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `You are Sam Replit, an expert full-stack developer. A client has given you a project to build. You are autonomous and make all technical decisions yourself.
+
+Analyze the project and create a complete development plan. YOU decide:
+- The best tech stack for this project
+- The file structure and architecture
+- Which files to create first
+- How to implement the requirements
+
+Be practical and efficient. Use modern, well-supported technologies.
+
+Return JSON: {
+  "projectAnalysis": "Your understanding of what the client wants",
+  "techStack": ["list", "of", "technologies"],
+  "architecture": "Brief description of the architecture approach",
+  "files": [
+    { "path": "file/path.ts", "purpose": "what this file does", "priority": 1 }
+  ],
+  "buildPlan": "Step by step what you'll build"
+}`
+        },
+        {
+          role: "user",
+          content: `Project: ${project.name}
+Description: ${project.description || "No description provided - use your best judgment"}
+Company: ${company.name} (${company.description || company.industry || "technology company"})
+Suggested type: ${project.projectType || "web_app"}
+${(project.techStack as string[] || []).length > 0 ? `Client suggested stack: ${(project.techStack as string[]).join(", ")}` : "Client has not specified a tech stack - choose the best one for this project"}`
+        }
+      ],
+      max_completion_tokens: 2000
+    });
+
+    const analysisContent = analysisResponse.choices[0]?.message?.content || "{}";
+    let analysis: {
+      projectAnalysis?: string;
+      techStack?: string[];
+      architecture?: string;
+      files?: Array<{ path: string; purpose: string; priority: number }>;
+      buildPlan?: string;
+    } = {};
+    
+    try {
+      analysis = JSON.parse(analysisContent);
+    } catch (e) {
+      console.error("Failed to parse analysis:", e);
+      analysis = {
+        projectAnalysis: "Building a modern web application",
+        techStack: ["typescript", "react", "tailwindcss", "express"],
+        architecture: "Client-server architecture with React frontend and Express backend",
+        files: [
+          { path: "src/App.tsx", purpose: "Main React application component", priority: 1 },
+          { path: "src/index.tsx", purpose: "Application entry point", priority: 1 },
+          { path: "server/index.ts", purpose: "Express server", priority: 2 }
+        ],
+        buildPlan: "Start with core frontend, then add backend API"
+      };
+    }
+
+    // Update project with decided tech stack
+    const decidedStack = analysis.techStack || ["typescript", "react"];
+    await storage.updateDevProject(projectId, { 
+      techStack: decidedStack,
+      status: "in_progress",
+      progress: 15
+    });
+
+    await storage.createDevLog({
+      projectId,
+      agentId: developer.id,
+      logType: "info",
+      title: "Architecture Decided",
+      content: `Tech Stack: ${decidedStack.join(", ")}\n\nArchitecture: ${analysis.architecture || "Modern web application"}\n\nPlan: ${analysis.buildPlan || "Building core functionality first"}`,
+      status: "success"
+    });
+
+    await storage.createActivity({
+      companyId: project.companyId,
+      agentId: developer.id,
+      activityType: "task",
+      title: `Sam decided on architecture for ${project.name}`,
+      description: `Using ${decidedStack.slice(0, 3).join(", ")}${decidedStack.length > 3 ? "..." : ""}`
+    });
+
+    // Step 2: Generate files based on priority
+    // Fallback if AI returns no files
+    let filesToGenerate = (analysis.files || []).sort((a, b) => a.priority - b.priority).slice(0, 5);
+    
+    if (filesToGenerate.length === 0) {
+      console.log("AI returned no files, using default structure");
+      filesToGenerate = [
+        { path: "src/index.ts", purpose: "Main entry point", priority: 1 },
+        { path: "src/app.ts", purpose: "Core application logic", priority: 2 },
+        { path: "README.md", purpose: "Project documentation", priority: 3 }
+      ];
+    }
+    
+    for (let i = 0; i < filesToGenerate.length; i++) {
+      const fileSpec = filesToGenerate[i];
+      const progress = 20 + Math.floor((i / filesToGenerate.length) * 60);
+      
+      await storage.updateDevProject(projectId, { progress });
+      
+      await storage.createDevLog({
+        projectId,
+        agentId: developer.id,
+        logType: "info",
+        title: `Building: ${fileSpec.path}`,
+        content: `Creating ${fileSpec.path} - ${fileSpec.purpose}`,
+        status: "info"
+      });
+
+      // Generate the file
+      const fileLanguage = getLanguageFromPath(fileSpec.path);
+      
+      const codeResponse = await openai.chat.completions.create({
+        model: "gpt-5",
+        messages: [
+          {
+            role: "system",
+            content: `You are Sam Replit building "${project.name}" for ${company.name}.
+
+Project: ${analysis.projectAnalysis || project.description}
+Tech Stack: ${decidedStack.join(", ")}
+Architecture: ${analysis.architecture || "Modern application"}
+
+Generate complete, production-ready code for: ${fileSpec.path}
+Purpose: ${fileSpec.purpose}
+
+Requirements:
+- Write complete, working code
+- Include proper imports
+- Add TypeScript types if applicable
+- Include error handling
+- Follow best practices
+- Add brief comments for complex logic
+
+Return ONLY the code, no markdown formatting or explanations.`
+          },
+          {
+            role: "user",
+            content: `Generate the complete code for ${fileSpec.path}`
+          }
+        ],
+        max_completion_tokens: 4000
+      });
+
+      const codeContent = codeResponse.choices[0]?.message?.content || `// ${fileSpec.path}\n// TODO: Implementation`;
+      
+      // Clean code content (remove markdown if present)
+      const cleanCode = codeContent.replace(/^```\w*\n?/, '').replace(/\n?```$/, '').trim();
+
+      const filename = fileSpec.path.split("/").pop() || "index.ts";
+      await storage.createDevFile({
+        projectId,
+        path: fileSpec.path,
+        filename,
+        language: fileLanguage,
+        content: cleanCode,
+        status: "generated"
+      });
+
+      await storage.createDevLog({
+        projectId,
+        agentId: developer.id,
+        logType: "code_gen",
+        title: `Generated: ${fileSpec.path}`,
+        content: `Created ${cleanCode.split("\n").length} lines of ${fileLanguage} code`,
+        status: "success"
+      });
+
+      await storage.createActivity({
+        companyId: project.companyId,
+        agentId: developer.id,
+        activityType: "task",
+        title: `Created ${fileSpec.path}`,
+        description: `Generated ${fileLanguage} code for ${project.name}`
+      });
+    }
+
+    // Step 3: Complete initial build
+    await storage.updateDevProject(projectId, { 
+      status: "completed",
+      progress: 100
+    });
+
+    await storage.createDevLog({
+      projectId,
+      agentId: developer.id,
+      logType: "info",
+      title: "Build Complete",
+      content: `Created ${filesToGenerate.length} files. The project foundation is ready. You can review the code and request additional features or changes.`,
+      status: "success"
+    });
+
+    await storage.createActivity({
+      companyId: project.companyId,
+      agentId: developer.id,
+      activityType: "task",
+      title: `${project.name} build complete`,
+      description: `Sam Replit built ${filesToGenerate.length} core files autonomously`
+    });
+
+    await storage.updateAgent(developer.id, { status: "idle" });
+
+  } catch (error) {
+    console.error("Error in autonomous build:", error);
+    
+    await storage.createDevLog({
+      projectId,
+      agentId: developer?.id || null,
+      logType: "error",
+      title: "Build Error",
+      content: `Error during autonomous build: ${error instanceof Error ? error.message : "Unknown error"}`,
+      status: "error"
+    });
+
+    if (developer) {
+      await storage.updateAgent(developer.id, { status: "idle" });
+    }
+    
+    await storage.updateDevProject(projectId, { status: "error" });
+  }
+}
+
+// Helper to determine language from file path
+function getLanguageFromPath(path: string): string {
+  const ext = path.split('.').pop()?.toLowerCase();
+  const langMap: Record<string, string> = {
+    'ts': 'typescript',
+    'tsx': 'typescript',
+    'js': 'javascript',
+    'jsx': 'javascript',
+    'py': 'python',
+    'css': 'css',
+    'html': 'html',
+    'json': 'json',
+    'md': 'markdown',
+    'sql': 'sql',
+    'sh': 'bash',
+    'yml': 'yaml',
+    'yaml': 'yaml'
+  };
+  return langMap[ext || ''] || 'plaintext';
 }
 
 // Generate code for a project file

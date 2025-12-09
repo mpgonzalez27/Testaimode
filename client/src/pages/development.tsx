@@ -28,6 +28,11 @@ export default function Development() {
 
   const { data: projects = [], isLoading: projectsLoading } = useQuery<DevProject[]>({
     queryKey: ["/api/dev-projects"],
+    refetchInterval: (query) => {
+      const data = query.state.data as DevProject[] | undefined;
+      const hasActiveProjects = data?.some(p => p.status === "planning" || p.status === "in_progress");
+      return hasActiveProjects ? 3000 : false;
+    },
   });
 
   const { data: companies = [] } = useQuery<Company[]>({
@@ -38,14 +43,18 @@ export default function Development() {
     queryKey: ["/api/agents"],
   });
 
+  const isProjectActive = selectedProject?.status === "planning" || selectedProject?.status === "in_progress";
+
   const { data: files = [], isLoading: filesLoading } = useQuery<DevFile[]>({
     queryKey: ["/api/dev-projects", selectedProject?.id, "files"],
     enabled: !!selectedProject,
+    refetchInterval: isProjectActive ? 3000 : false,
   });
 
   const { data: logs = [], isLoading: logsLoading } = useQuery<DevLog[]>({
     queryKey: ["/api/dev-projects", selectedProject?.id, "logs"],
     enabled: !!selectedProject,
+    refetchInterval: isProjectActive ? 3000 : false,
   });
 
   const getCompanyName = (companyId: string) => 
@@ -179,18 +188,25 @@ export default function Development() {
                         {selectedProject.description || "No description"}
                       </CardDescription>
                     </div>
-                    <Dialog open={showGenerateDialog} onOpenChange={setShowGenerateDialog}>
-                      <DialogTrigger asChild>
-                        <Button size="sm" data-testid="button-generate-code">
-                          <Play className="mr-2 h-4 w-4" />
-                          Generate Code
-                        </Button>
-                      </DialogTrigger>
-                      <GenerateCodeDialog 
-                        project={selectedProject}
-                        onClose={() => setShowGenerateDialog(false)}
-                      />
-                    </Dialog>
+                    {isProjectActive ? (
+                      <Badge className="flex items-center gap-2 text-blue-500 border-blue-500">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        Building...
+                      </Badge>
+                    ) : (
+                      <Dialog open={showGenerateDialog} onOpenChange={setShowGenerateDialog}>
+                        <DialogTrigger asChild>
+                          <Button size="sm" variant="outline" data-testid="button-generate-code">
+                            <Plus className="mr-2 h-4 w-4" />
+                            Add Feature
+                          </Button>
+                        </DialogTrigger>
+                        <GenerateCodeDialog 
+                          project={selectedProject}
+                          onClose={() => setShowGenerateDialog(false)}
+                        />
+                      </Dialog>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 mt-3 flex-wrap">
                     <Badge className={getStatusColor(selectedProject.status)}>
@@ -330,8 +346,6 @@ function NewProjectDialog({ companies, onClose }: { companies: Company[]; onClos
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [companyId, setCompanyId] = useState("");
-  const [projectType, setProjectType] = useState("web_app");
-  const [techStack, setTechStack] = useState("typescript,react");
   const { toast } = useToast();
 
   const createMutation = useMutation({
@@ -340,15 +354,16 @@ function NewProjectDialog({ companies, onClose }: { companies: Company[]; onClos
         companyId,
         name,
         description,
-        projectType,
-        techStack: techStack.split(",").map(t => t.trim()).filter(Boolean),
       });
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/dev-projects"] });
       queryClient.invalidateQueries({ queryKey: ["/api/activities"] });
-      toast({ title: "Project created", description: `${name} is ready for development` });
+      toast({ 
+        title: "Project received", 
+        description: `Sam Replit is analyzing your request and will start building automatically` 
+      });
       onClose();
     },
     onError: (error: Error) => {
@@ -361,7 +376,7 @@ function NewProjectDialog({ companies, onClose }: { companies: Company[]; onClos
       <DialogHeader>
         <DialogTitle>New Development Project</DialogTitle>
         <DialogDescription>
-          Create a new software project for your AI developer to build
+          Tell Sam Replit what you want to build. He will decide the best tech stack and architecture automatically.
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4 py-4">
@@ -381,51 +396,28 @@ function NewProjectDialog({ companies, onClose }: { companies: Company[]; onClos
           </Select>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="name">Project Name</Label>
+          <Label htmlFor="name">What do you want to build?</Label>
           <Input 
             id="name" 
             value={name} 
             onChange={e => setName(e.target.value)}
-            placeholder="My Awesome App"
+            placeholder="e.g. Customer Dashboard, Task Manager, E-commerce Site"
             data-testid="input-project-name"
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="description">Description</Label>
+          <Label htmlFor="description">Tell me more (optional)</Label>
           <Textarea 
             id="description" 
             value={description} 
             onChange={e => setDescription(e.target.value)}
-            placeholder="Describe what this project should do..."
+            placeholder="Describe the features you need, who will use it, or any specific requirements..."
+            rows={4}
             data-testid="input-project-description"
           />
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <Label htmlFor="type">Project Type</Label>
-            <Select value={projectType} onValueChange={setProjectType}>
-              <SelectTrigger data-testid="select-project-type">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="web_app">Web App</SelectItem>
-                <SelectItem value="api">API</SelectItem>
-                <SelectItem value="mobile_app">Mobile App</SelectItem>
-                <SelectItem value="library">Library</SelectItem>
-                <SelectItem value="script">Script</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="stack">Tech Stack</Label>
-            <Input 
-              id="stack" 
-              value={techStack} 
-              onChange={e => setTechStack(e.target.value)}
-              placeholder="typescript, react"
-              data-testid="input-tech-stack"
-            />
-          </div>
+          <p className="text-xs text-muted-foreground">
+            Sam will make all technical decisions. Just describe what you need.
+          </p>
         </div>
       </div>
       <DialogFooter>
@@ -436,9 +428,9 @@ function NewProjectDialog({ companies, onClose }: { companies: Company[]; onClos
           data-testid="button-create-project"
         >
           {createMutation.isPending ? (
-            <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Creating...</>
+            <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Starting...</>
           ) : (
-            "Create Project"
+            "Start Building"
           )}
         </Button>
       </DialogFooter>
@@ -448,16 +440,14 @@ function NewProjectDialog({ companies, onClose }: { companies: Company[]; onClos
 
 function GenerateCodeDialog({ project, onClose }: { project: DevProject; onClose: () => void }) {
   const [prompt, setPrompt] = useState("");
-  const [filePath, setFilePath] = useState("src/index.ts");
-  const [language, setLanguage] = useState("typescript");
   const { toast } = useToast();
 
   const generateMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/dev-projects/${project.id}/generate`, {
         prompt,
-        filePath,
-        language,
+        filePath: "src/feature.ts",
+        language: "typescript",
       });
       return res.json();
     },
@@ -466,7 +456,7 @@ function GenerateCodeDialog({ project, onClose }: { project: DevProject; onClose
       queryClient.invalidateQueries({ queryKey: ["/api/dev-projects", project.id, "logs"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dev-projects"] });
       queryClient.invalidateQueries({ queryKey: ["/api/activities"] });
-      toast({ title: "Code generated", description: `Created ${filePath}` });
+      toast({ title: "Feature requested", description: "Sam Replit is working on it" });
       onClose();
     },
     onError: (error: Error) => {
@@ -477,50 +467,25 @@ function GenerateCodeDialog({ project, onClose }: { project: DevProject; onClose
   return (
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>Generate Code</DialogTitle>
+        <DialogTitle>Add Feature</DialogTitle>
         <DialogDescription>
-          Describe what you want the Developer agent to build
+          Tell Sam what feature or change you want. He'll decide how to implement it.
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4 py-4">
         <div className="space-y-2">
-          <Label htmlFor="prompt">What should this file do?</Label>
+          <Label htmlFor="prompt">What do you need?</Label>
           <Textarea 
             id="prompt" 
             value={prompt} 
             onChange={e => setPrompt(e.target.value)}
-            placeholder="Create a React component that displays a user profile with avatar, name, and bio..."
+            placeholder="Add a user login page, create an API endpoint for orders, add dark mode support..."
             rows={4}
             data-testid="input-code-prompt"
           />
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <Label htmlFor="filePath">File Path</Label>
-            <Input 
-              id="filePath" 
-              value={filePath} 
-              onChange={e => setFilePath(e.target.value)}
-              placeholder="src/components/Profile.tsx"
-              data-testid="input-file-path"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="language">Language</Label>
-            <Select value={language} onValueChange={setLanguage}>
-              <SelectTrigger data-testid="select-language">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="typescript">TypeScript</SelectItem>
-                <SelectItem value="javascript">JavaScript</SelectItem>
-                <SelectItem value="python">Python</SelectItem>
-                <SelectItem value="html">HTML</SelectItem>
-                <SelectItem value="css">CSS</SelectItem>
-                <SelectItem value="json">JSON</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <p className="text-xs text-muted-foreground">
+            Sam will create or update the necessary files automatically.
+          </p>
         </div>
       </div>
       <DialogFooter>
@@ -531,9 +496,9 @@ function GenerateCodeDialog({ project, onClose }: { project: DevProject; onClose
           data-testid="button-generate"
         >
           {generateMutation.isPending ? (
-            <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Generating...</>
+            <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Working...</>
           ) : (
-            <><Play className="mr-2 h-4 w-4" /> Generate</>
+            "Add Feature"
           )}
         </Button>
       </DialogFooter>
