@@ -1,6 +1,6 @@
 # AI Entrepreneur Hub
 
-An all-in-one dashboard for streamlining startup management where the user acts as board chair and AI agents fill C-suite roles (CEO, CFO, Legal, HR, CTO, CMO, COO).
+An all-in-one dashboard for streamlining startup management where the user acts as board chair and AI agents fill C-suite roles (CEO, CFO, Legal, HR, CTO, CMO, COO, DEVELOPER).
 
 ## Overview
 
@@ -37,10 +37,11 @@ Natural language commands processed by AI:
 - General directives are routed to the CEO agent for response
 
 ### Agent System
-- **Role-based AI**: Each role (CEO, CFO, CTO, CMO, Legal, HR, COO) has specialized prompts
+- **Role-based AI**: Each role (CEO, CFO, CTO, CMO, Legal, HR, COO, DEVELOPER) has specialized prompts
 - **Agent Communication**: Agents can message each other for collaboration
 - **Memory Persistence**: Key decisions and learnings are stored
 - **Self-Improvement**: Agents suggest workflow/feature improvements
+- **Developer Agent**: Sam Replit can build actual software with AI-powered code generation
 
 ### Real-time Updates
 WebSocket connection broadcasts:
@@ -70,6 +71,9 @@ WebSocket connection broadcasts:
 - `financial_transactions` - Automated accounting records with Zod validation
 - `calendar_events` - Event management with reminders and company/agent assignment
 - `knowledge_entries` - Cross-company learning and best practices repository
+- `dev_projects` - Software development projects built by Developer agent
+- `dev_files` - Code files within development projects
+- `dev_logs` - Build, test, and deployment logs for projects
 
 ## Running the Application
 
@@ -113,3 +117,10 @@ Following Linear-inspired design with:
   - Mobile view toggle button in header (smartphone/monitor icons)
   - Mobile mode: single-column layout, condensed header, smaller buttons
   - Setting persists to localStorage
+- **Development Feature (December 2024)**: AI-powered software development
+  - Developer agent (Sam Replit) can build software for each company
+  - Development page with project tracking and code viewer
+  - Create projects with project type and tech stack configuration
+  - AI code generation via GPT-5 for project files
+  - Build/test/deployment logs tracking
+  - Project progress monitoring (0-100%)
