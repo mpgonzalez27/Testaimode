@@ -4,7 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { Client } from "@replit/object-storage";
 import multer from "multer";
 import { storage } from "./storage";
-import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord } from "./aiAgents";
+import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord, processKickoffAnswer } from "./aiAgents";
 import { getWorkerStatus, startBackgroundWorker, stopBackgroundWorker, setBroadcast } from "./backgroundWorker";
 import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema, insertTaskSchema, taskStatuses, taskPriorities } from "@shared/schema";
 import { z } from "zod";
@@ -1301,6 +1301,40 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (error) {
       console.error("Error deleting task:", error);
       res.status(500).json({ error: "Failed to delete task" });
+    }
+  });
+
+  app.post("/api/tasks/:id/answer", async (req, res) => {
+    try {
+      const answerSchema = z.object({
+        answer: z.string().min(1, "Answer cannot be empty")
+      });
+
+      const parseResult = answerSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          error: "Validation failed", 
+          details: parseResult.error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(", ")
+        });
+      }
+
+      const task = await storage.getTask(req.params.id);
+      if (!task) {
+        return res.status(404).json({ error: "Task not found" });
+      }
+
+      if (task.status !== "blocked_user") {
+        return res.status(400).json({ error: "Task is not waiting for user input" });
+      }
+
+      await processKickoffAnswer(req.params.id, parseResult.data.answer);
+      
+      const updatedTask = await storage.getTask(req.params.id);
+      broadcast("task:updated", updatedTask);
+      res.json({ success: true, task: updatedTask });
+    } catch (error) {
+      console.error("Error answering task:", error);
+      res.status(500).json({ error: "Failed to process answer" });
     }
   });
 

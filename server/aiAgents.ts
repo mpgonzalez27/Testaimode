@@ -177,8 +177,14 @@ Return JSON with: { "name": "company name", "description": "brief description", 
       importance: 10
     });
 
+    // Initiate kickoff workflow - CEO generates clarifying questions
+    const ceo = (await storage.getAgents()).find(a => a.companyId === company.id && a.role === "CEO");
+    if (ceo) {
+      await initiateCompanyKickoff(company.id, ceo.id, businessDescription);
+    }
+
     return {
-      message: `Created ${company.name} with ${roles.length} AI agents (${roles.join(", ")}). The team is ready to start working!`,
+      message: `Created ${company.name} with ${roles.length} AI agents (${roles.join(", ")}). The CEO is analyzing your request and will have some questions for you shortly.`,
       company
     };
   } catch (error) {
@@ -867,5 +873,265 @@ export async function createBlockedTask(
     return null;
   } finally {
     await storage.updateAgent(agentId, { status: "idle" });
+  }
+}
+
+export async function initiateCompanyKickoff(
+  companyId: string,
+  ceoAgentId: string,
+  businessDescription: string
+): Promise<void> {
+  try {
+    const company = await storage.getCompany(companyId);
+    const ceo = await storage.getAgent(ceoAgentId);
+    
+    if (!company || !ceo) {
+      console.error("Company or CEO not found for kickoff");
+      return;
+    }
+
+    await storage.updateAgent(ceoAgentId, { status: "processing" });
+
+    const response = await openai.chat.completions.create({
+      model: "gpt-5",
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `You are a startup CEO analyzing a new company request. Generate 3-5 essential clarifying questions to understand the business better before starting to build.
+
+Focus on questions about:
+- Target market and customer segments
+- Core value proposition and differentiation
+- Revenue model and pricing strategy
+- Key features or capabilities needed
+- Timeline and priorities
+
+Return JSON: { "questions": [{ "title": "short title", "question": "detailed question", "category": "market|product|revenue|timeline|other", "priority": "high|medium|low" }] }`
+        },
+        {
+          role: "user",
+          content: `New company: ${company.name}\nIndustry: ${company.industry}\nDescription: ${company.description}\nOriginal request: ${businessDescription}`
+        }
+      ],
+      max_completion_tokens: 1000
+    });
+
+    const content = response.choices[0]?.message?.content || "{}";
+    console.log("Kickoff AI response:", content);
+    
+    let questions: Array<{ title?: string; question?: string; category?: string; priority?: string }> = [];
+    try {
+      const parsed = JSON.parse(content);
+      questions = parsed.questions || [];
+    } catch (parseError) {
+      console.error("Failed to parse kickoff questions:", parseError);
+    }
+
+    // Fallback if AI returns no questions
+    if (questions.length === 0) {
+      questions = [
+        { title: "Target Customers", question: "Who are your ideal customers and what problem are you solving for them?", category: "market", priority: "high" },
+        { title: "Revenue Model", question: "How do you plan to make money? What's your pricing strategy?", category: "revenue", priority: "high" },
+        { title: "Key Features", question: "What are the 3 most important features or capabilities your product needs?", category: "product", priority: "medium" },
+        { title: "Timeline", question: "What's your target launch timeline and what are your immediate priorities?", category: "timeline", priority: "medium" }
+      ];
+    }
+
+    for (const q of questions) {
+      await storage.createTask({
+        companyId,
+        agentId: ceoAgentId,
+        title: q.title || "Clarification needed",
+        description: `Help ${ceo.name} understand your vision better by answering this question.`,
+        status: "blocked_user",
+        priority: q.priority === "high" ? "high" : q.priority === "low" ? "low" : "medium",
+        blockedReason: q.question || "Please provide more details about your business needs.",
+        source: "agent",
+        dueDate: null,
+        metadata: {
+          kickoff: true,
+          category: q.category || "other",
+          questionType: "clarification"
+        }
+      });
+    }
+
+    await storage.createActivity({
+      companyId,
+      agentId: ceoAgentId,
+      activityType: "task",
+      title: `${ceo.name} needs clarification`,
+      description: `Created ${questions.length} questions to understand your business better before starting work.`
+    });
+
+    await storage.updateAgent(ceoAgentId, { status: "idle" });
+  } catch (error) {
+    console.error("Error initiating company kickoff:", error);
+    await storage.updateAgent(ceoAgentId, { status: "idle" });
+  }
+}
+
+export async function processKickoffAnswer(
+  taskId: string,
+  answer: string
+): Promise<void> {
+  try {
+    const task = await storage.getTask(taskId);
+    if (!task || !task.agentId || !task.companyId) {
+      console.error("Task not found or missing agent/company");
+      return;
+    }
+
+    const agent = await storage.getAgent(task.agentId);
+    const company = await storage.getCompany(task.companyId);
+    
+    if (!agent || !company) {
+      console.error("Agent or company not found");
+      return;
+    }
+
+    await storage.createMemory({
+      companyId: task.companyId,
+      agentId: task.agentId,
+      memoryType: "decision",
+      key: task.title,
+      content: `Question: ${task.description}\nAnswer: ${answer}`,
+      tags: ["kickoff", "clarification", (task.metadata as Record<string, unknown>)?.category as string || "general"],
+      importance: 8
+    });
+
+    await storage.updateTask(taskId, {
+      status: "completed",
+      blockedReason: null,
+      metadata: {
+        ...(task.metadata as Record<string, unknown> || {}),
+        answer,
+        answeredAt: new Date().toISOString()
+      }
+    });
+
+    await storage.createActivity({
+      companyId: task.companyId,
+      agentId: task.agentId,
+      activityType: "task",
+      title: `Answer received: ${task.title}`,
+      description: answer.substring(0, 150)
+    });
+
+    const allTasks = await storage.getTasks();
+    const pendingKickoffTasks = allTasks.filter(t => 
+      t.companyId === task.companyId && 
+      t.status === "blocked_user" &&
+      (t.metadata as Record<string, unknown>)?.kickoff === true
+    );
+
+    if (pendingKickoffTasks.length === 0) {
+      await startCompanyBuild(task.companyId, task.agentId);
+    }
+  } catch (error) {
+    console.error("Error processing kickoff answer:", error);
+  }
+}
+
+async function startCompanyBuild(companyId: string, ceoAgentId: string): Promise<void> {
+  try {
+    const company = await storage.getCompany(companyId);
+    const ceo = await storage.getAgent(ceoAgentId);
+    
+    if (!company || !ceo) return;
+
+    const memories = await storage.getMemoriesByCompany(companyId);
+    const kickoffMemories = memories.filter(m => m.tags?.includes("kickoff"));
+    const context = kickoffMemories.map(m => m.content).join("\n\n");
+
+    await storage.updateAgent(ceoAgentId, { status: "processing" });
+
+    const response = await openai.chat.completions.create({
+      model: "gpt-5",
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `You are a startup CEO. Based on the clarification answers, create an initial action plan for building the company.
+
+Return JSON: { "summary": "brief summary of what we learned", "nextSteps": [{ "title": "action title", "description": "what to do", "assignedRole": "CEO|CFO|CTO|CMO|Legal|HR|COO", "priority": "high|medium|low" }] }`
+        },
+        {
+          role: "user",
+          content: `Company: ${company.name}\nIndustry: ${company.industry}\n\nClarification answers:\n${context}`
+        }
+      ],
+      max_completion_tokens: 1500
+    });
+
+    const content = response.choices[0]?.message?.content || "{}";
+    console.log("Action plan AI response:", content);
+    
+    let plan: { summary?: string; nextSteps?: Array<{ title?: string; description?: string; assignedRole?: string; priority?: string }> } = {};
+    try {
+      plan = JSON.parse(content);
+    } catch (parseError) {
+      console.error("Failed to parse action plan:", parseError);
+    }
+
+    // Fallback if AI returns no next steps
+    if (!plan.nextSteps || plan.nextSteps.length === 0) {
+      plan = {
+        summary: `Setting up ${company.name} with initial action items based on your vision.`,
+        nextSteps: [
+          { title: "Define product requirements", description: "Create detailed product specifications based on your target customers and key features", assignedRole: "CTO", priority: "high" },
+          { title: "Create financial projections", description: "Build a 12-month financial model including revenue forecasts and expense budgets", assignedRole: "CFO", priority: "high" },
+          { title: "Develop go-to-market strategy", description: "Create marketing and sales plan to reach your target customers effectively", assignedRole: "CEO", priority: "medium" },
+          { title: "Set up infrastructure", description: "Establish technical infrastructure and development environment for the product", assignedRole: "CTO", priority: "medium" }
+        ]
+      };
+    }
+
+    await storage.createMemory({
+      companyId,
+      agentId: ceoAgentId,
+      memoryType: "decision",
+      key: "Initial Action Plan",
+      content: JSON.stringify(plan, null, 2),
+      tags: ["plan", "kickoff", "strategy"],
+      importance: 9
+    });
+
+    const agents = await storage.getAgents();
+    const companyAgents = agents.filter(a => a.companyId === companyId);
+
+    for (const step of plan.nextSteps || []) {
+      const assignedAgent = companyAgents.find(a => a.role === step.assignedRole) || ceo;
+      
+      await storage.createTask({
+        companyId,
+        agentId: assignedAgent.id,
+        title: step.title,
+        description: step.description,
+        status: "pending",
+        priority: step.priority === "high" ? "high" : step.priority === "low" ? "low" : "medium",
+        blockedReason: null,
+        source: "agent",
+        dueDate: null,
+        metadata: {
+          phase: "build",
+          fromKickoff: true
+        }
+      });
+    }
+
+    await storage.createActivity({
+      companyId,
+      agentId: ceoAgentId,
+      activityType: "task",
+      title: `${ceo.name} created action plan`,
+      description: plan.summary || `Created ${(plan.nextSteps || []).length} action items based on your answers.`
+    });
+
+    await storage.updateAgent(ceoAgentId, { status: "idle" });
+  } catch (error) {
+    console.error("Error starting company build:", error);
+    await storage.updateAgent(ceoAgentId, { status: "idle" });
   }
 }

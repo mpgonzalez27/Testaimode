@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Check, Clock, AlertCircle, ListTodo, ChevronDown, ChevronUp } from "lucide-react";
+import { Check, Clock, AlertCircle, ListTodo, ChevronDown, ChevronUp, Send, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Task, Agent, Company } from "@shared/schema";
 import { formatDistanceToNow } from "date-fns";
@@ -17,6 +18,7 @@ interface TaskCenterProps {
 
 export function TaskCenter({ agents, companies }: TaskCenterProps) {
   const [expandedTask, setExpandedTask] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
 
   const { data: outstandingTasks = [], isLoading: outstandingLoading } = useQuery<Task[]>({
     queryKey: ["/api/tasks", "outstanding"],
@@ -38,6 +40,20 @@ export function TaskCenter({ agents, companies }: TaskCenterProps) {
       return apiRequest("PATCH", `/api/tasks/${id}`, data);
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
+    },
+  });
+
+  const answerTaskMutation = useMutation({
+    mutationFn: async ({ id, answer }: { id: string; answer: string }) => {
+      return apiRequest("POST", `/api/tasks/${id}/answer`, { answer });
+    },
+    onSuccess: (_, { id }) => {
+      setAnswers(prev => {
+        const newAnswers = { ...prev };
+        delete newAnswers[id];
+        return newAnswers;
+      });
       queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
     },
   });
@@ -87,6 +103,17 @@ export function TaskCenter({ agents, companies }: TaskCenterProps) {
     });
   };
 
+  const handleAnswerSubmit = (taskId: string) => {
+    const answer = answers[taskId]?.trim();
+    if (!answer) return;
+    answerTaskMutation.mutate({ id: taskId, answer });
+  };
+
+  const isKickoffQuestion = (task: Task) => {
+    const metadata = task.metadata as Record<string, unknown> | null;
+    return metadata?.kickoff === true;
+  };
+
   const renderTaskCard = (task: Task, showActions: boolean = false) => {
     const isExpanded = expandedTask === task.id;
     
@@ -127,25 +154,53 @@ export function TaskCenter({ agents, companies }: TaskCenterProps) {
         </div>
 
         {isExpanded && (
-          <div className="mt-3 pt-3 border-t space-y-2" onClick={e => e.stopPropagation()}>
+          <div className="mt-3 pt-3 border-t space-y-3" onClick={e => e.stopPropagation()}>
             {task.description && (
               <p className="text-sm text-muted-foreground">{task.description}</p>
             )}
             {task.blockedReason && (
               <div className="p-2 bg-yellow-500/10 rounded-md border border-yellow-500/20">
                 <p className="text-sm font-medium text-yellow-600 dark:text-yellow-400">
-                  Waiting for you:
+                  {isKickoffQuestion(task) ? "The agent is asking:" : "Waiting for you:"}
                 </p>
                 <p className="text-sm text-muted-foreground">{task.blockedReason}</p>
               </div>
             )}
+            
+            {showActions && task.status === "blocked_user" && isKickoffQuestion(task) && (
+              <div className="space-y-2">
+                <Textarea
+                  placeholder="Type your answer here..."
+                  value={answers[task.id] || ""}
+                  onChange={(e) => setAnswers(prev => ({ ...prev, [task.id]: e.target.value }))}
+                  className="min-h-[80px] text-sm"
+                  data-testid={`input-answer-${task.id}`}
+                />
+                <div className="flex justify-end">
+                  <Button
+                    size="sm"
+                    onClick={() => handleAnswerSubmit(task.id)}
+                    disabled={answerTaskMutation.isPending || !answers[task.id]?.trim()}
+                    data-testid={`button-submit-answer-${task.id}`}
+                  >
+                    {answerTaskMutation.isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                    ) : (
+                      <Send className="h-4 w-4 mr-1" />
+                    )}
+                    Submit Answer
+                  </Button>
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="text-xs text-muted-foreground">
                 Created {formatDistanceToNow(new Date(task.createdAt), { addSuffix: true })}
               </span>
               {showActions && (
                 <div className="flex gap-2">
-                  {task.status === "blocked_user" && (
+                  {task.status === "blocked_user" && !isKickoffQuestion(task) && (
                     <Button
                       size="sm"
                       variant="outline"
