@@ -3,11 +3,14 @@ import type { Server } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { Client } from "@replit/object-storage";
 import multer from "multer";
+import OpenAI from "openai";
 import { storage } from "./storage";
 import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord, processKickoffAnswer, createDevProject, generateCodeForProject } from "./aiAgents";
 import { getWorkerStatus, startBackgroundWorker, stopBackgroundWorker, setBroadcast } from "./backgroundWorker";
-import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema, insertTaskSchema, taskStatuses, taskPriorities } from "@shared/schema";
+import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema, insertTaskSchema, taskStatuses, taskPriorities, type Agent } from "@shared/schema";
 import { z } from "zod";
+
+const openai = new OpenAI();
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } }); // 50MB limit
 
@@ -30,6 +33,61 @@ export function broadcast(type: string, data: unknown) {
       client.send(message);
     }
   });
+}
+
+// Helper to select relevant agents based on message content
+function selectRelevantAgents(content: string, agents: Agent[]): Agent[] {
+  const lowerContent = content.toLowerCase();
+  const relevantRoles: string[] = [];
+  
+  // Keywords that map to specific roles
+  if (lowerContent.includes("money") || lowerContent.includes("budget") || lowerContent.includes("finance") || lowerContent.includes("revenue") || lowerContent.includes("cost") || lowerContent.includes("profit")) {
+    relevantRoles.push("CFO");
+  }
+  if (lowerContent.includes("legal") || lowerContent.includes("contract") || lowerContent.includes("compliance") || lowerContent.includes("law")) {
+    relevantRoles.push("LEGAL");
+  }
+  if (lowerContent.includes("hire") || lowerContent.includes("team") || lowerContent.includes("employee") || lowerContent.includes("hr") || lowerContent.includes("staff")) {
+    relevantRoles.push("HR");
+  }
+  if (lowerContent.includes("tech") || lowerContent.includes("system") || lowerContent.includes("software") || lowerContent.includes("infrastructure") || lowerContent.includes("security")) {
+    relevantRoles.push("CTO");
+  }
+  if (lowerContent.includes("market") || lowerContent.includes("brand") || lowerContent.includes("campaign") || lowerContent.includes("customer") || lowerContent.includes("sales")) {
+    relevantRoles.push("CMO");
+  }
+  if (lowerContent.includes("operation") || lowerContent.includes("process") || lowerContent.includes("efficiency") || lowerContent.includes("supply") || lowerContent.includes("logistics")) {
+    relevantRoles.push("COO");
+  }
+  
+  // CEO always gets a chance for strategic topics or if no specific role matched
+  if (relevantRoles.length === 0 || lowerContent.includes("strategy") || lowerContent.includes("vision") || lowerContent.includes("growth") || lowerContent.includes("direction")) {
+    relevantRoles.unshift("CEO");
+  }
+  
+  // Get unique roles, limit to 3 agents
+  const uniqueRoles = [...new Set(relevantRoles)].slice(0, 3);
+  
+  // If still no matches, have CEO respond
+  if (uniqueRoles.length === 0) {
+    uniqueRoles.push("CEO");
+  }
+  
+  return agents.filter(a => uniqueRoles.includes(a.role));
+}
+
+// Helper to get role-specific context
+function getRoleContext(role: string): string {
+  const contexts: Record<string, string> = {
+    "CEO": "Company strategy, vision, major decisions, and overall direction",
+    "CFO": "Financial matters, budgets, revenue, costs, and financial planning",
+    "CTO": "Technology, systems, infrastructure, security, and technical decisions",
+    "CMO": "Marketing, branding, customer acquisition, and market positioning",
+    "COO": "Operations, processes, efficiency, and day-to-day business execution",
+    "HR": "People, hiring, team culture, employee matters, and organizational structure",
+    "LEGAL": "Legal matters, contracts, compliance, and risk management"
+  };
+  return contexts[role] || "General business matters";
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<void> {
@@ -1519,6 +1577,126 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (error) {
       console.error("Error fetching dev logs:", error);
       res.status(500).json({ error: "Failed to fetch dev logs" });
+    }
+  });
+
+  // Board Room Messages
+  app.get("/api/board-room/:companyId/messages", async (req, res) => {
+    try {
+      const messages = await storage.getBoardRoomMessages(req.params.companyId);
+      res.json(messages);
+    } catch (error) {
+      console.error("Error fetching board room messages:", error);
+      res.status(500).json({ error: "Failed to fetch messages" });
+    }
+  });
+
+  app.post("/api/board-room/:companyId/messages", async (req, res) => {
+    try {
+      const { content } = req.body;
+      if (!content || typeof content !== "string") {
+        return res.status(400).json({ error: "Message content is required" });
+      }
+
+      const companyId = req.params.companyId;
+      
+      // Create user message
+      const userMessage = await storage.createBoardRoomMessage({
+        companyId,
+        senderType: "user",
+        agentId: null,
+        content
+      });
+      broadcast("boardRoom:message", userMessage);
+
+      // Get all management agents for this company (excluding DEVELOPER)
+      const agents = await storage.getAgentsByCompany(companyId);
+      const managementAgents = agents.filter(a => a.role !== "DEVELOPER");
+      
+      if (managementAgents.length === 0) {
+        return res.json({ userMessage, agentResponses: [] });
+      }
+
+      // Get company info for context
+      const company = await storage.getCompany(companyId);
+      
+      // Get recent conversation context (last 10 messages)
+      const recentMessages = await storage.getBoardRoomMessages(companyId);
+      const contextMessages = recentMessages.slice(-10).map(m => ({
+        role: m.senderType === "user" ? "Board Chair" : (agents.find(a => a.id === m.agentId)?.role || "Agent"),
+        content: m.content
+      }));
+
+      // Each agent responds in the board room context
+      const agentResponses = [];
+      
+      // Pick 1-3 relevant agents to respond based on context
+      const relevantAgents = selectRelevantAgents(content, managementAgents);
+      
+      for (const agent of relevantAgents) {
+        try {
+          await storage.updateAgent(agent.id, { status: "processing" });
+          
+          const response = await openai.chat.completions.create({
+            model: "gpt-5",
+            messages: [
+              {
+                role: "system",
+                content: `You are ${agent.name}, the ${agent.role} of ${company?.name || "the company"}. You are in a board room meeting with the Board Chair and other executives.
+
+${agent.systemPrompt || ""}
+
+Keep your responses concise and professional (2-4 sentences). Focus on your area of expertise:
+${getRoleContext(agent.role)}
+
+Only respond if the topic is relevant to your role. If it's not directly relevant, you may briefly acknowledge and defer to another executive.`
+              },
+              ...contextMessages.map(m => ({
+                role: "user" as const,
+                content: `${m.role}: ${m.content}`
+              })),
+              {
+                role: "user",
+                content: `Board Chair: ${content}\n\nRespond as ${agent.role}.`
+              }
+            ],
+            max_completion_tokens: 300
+          });
+
+          const agentContent = response.choices[0]?.message?.content || "I acknowledge your message.";
+          
+          const agentMessage = await storage.createBoardRoomMessage({
+            companyId,
+            senderType: "agent",
+            agentId: agent.id,
+            content: agentContent
+          });
+          
+          broadcast("boardRoom:message", { ...agentMessage, agentName: agent.name, agentRole: agent.role });
+          agentResponses.push(agentMessage);
+          
+          await storage.updateAgent(agent.id, { status: "idle" });
+        } catch (error) {
+          console.error(`Error getting response from ${agent.role}:`, error);
+          await storage.updateAgent(agent.id, { status: "idle" });
+        }
+      }
+
+      res.json({ userMessage, agentResponses });
+    } catch (error) {
+      console.error("Error in board room chat:", error);
+      res.status(500).json({ error: "Failed to process message" });
+    }
+  });
+
+  app.delete("/api/board-room/:companyId/messages", async (req, res) => {
+    try {
+      await storage.clearBoardRoomMessages(req.params.companyId);
+      broadcast("boardRoom:cleared", { companyId: req.params.companyId });
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error clearing board room:", error);
+      res.status(500).json({ error: "Failed to clear messages" });
     }
   });
 
