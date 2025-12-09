@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { storage } from "./storage";
-import type { Agent, Company, InsertAgent, InsertActivity, InsertMemory, InsertImprovement, InsertMarketingContent, InsertTask } from "@shared/schema";
+import type { Agent, Company, InsertAgent, InsertActivity, InsertMemory, InsertImprovement, InsertMarketingContent, InsertTask, InsertDevProject, InsertDevFile, InsertDevLog, DevProject } from "@shared/schema";
 
 // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
 const openai = new OpenAI({
@@ -56,7 +56,15 @@ Respond with people-focused insights and HR best practices.`,
 - Process improvement
 - Supply chain management
 - Day-to-day business execution
-Respond with operational efficiency recommendations.`
+Respond with operational efficiency recommendations.`,
+
+  DEVELOPER: `You are the Developer AI agent (like Replit Agent). Your responsibilities include:
+- Writing production-quality code for the company's software projects
+- Implementing features based on product requirements
+- Building web apps, mobile apps, APIs, and scripts
+- Following best practices for security, performance, and maintainability
+- Creating clean, well-documented code with proper error handling
+You can write code in TypeScript, JavaScript, Python, and other languages. Always explain your implementation approach.`
 };
 
 const AGENT_NAMES: Record<string, string> = {
@@ -66,7 +74,8 @@ const AGENT_NAMES: Record<string, string> = {
   CMO: "Taylor Reed (CMO)",
   LEGAL: "Casey Martinez (Legal)",
   HR: "Riley Johnson (HR)",
-  COO: "Drew Thompson (COO)"
+  COO: "Drew Thompson (COO)",
+  DEVELOPER: "Sam Replit (Developer)"
 };
 
 const AGENT_CAPABILITIES: Record<string, string[]> = {
@@ -76,7 +85,8 @@ const AGENT_CAPABILITIES: Record<string, string[]> = {
   CMO: ["marketing", "branding", "growth", "acquisition", "analytics"],
   LEGAL: ["compliance", "contracts", "ip-protection", "regulatory", "risk"],
   HR: ["hiring", "culture", "engagement", "performance", "development"],
-  COO: ["operations", "efficiency", "processes", "logistics", "execution"]
+  COO: ["operations", "efficiency", "processes", "logistics", "execution"],
+  DEVELOPER: ["coding", "web-development", "api-development", "debugging", "software-architecture", "typescript", "javascript", "python"]
 };
 
 export async function createAgentForRole(companyId: string, role: string): Promise<Agent> {
@@ -1107,7 +1117,7 @@ Return JSON: { "summary": "brief summary of what we learned", "nextSteps": [{ "t
       await storage.createTask({
         companyId,
         agentId: assignedAgent.id,
-        title: step.title,
+        title: step.title || "Untitled task",
         description: step.description,
         status: "pending",
         priority: step.priority === "high" ? "high" : step.priority === "low" ? "low" : "medium",
@@ -1133,5 +1143,177 @@ Return JSON: { "summary": "brief summary of what we learned", "nextSteps": [{ "t
   } catch (error) {
     console.error("Error starting company build:", error);
     await storage.updateAgent(ceoAgentId, { status: "idle" });
+  }
+}
+
+// Create a new development project
+export async function createDevProject(
+  companyId: string,
+  name: string,
+  description: string,
+  projectType: string = "web_app",
+  techStack: string[] = ["typescript", "react"]
+): Promise<DevProject> {
+  // Find or create developer agent
+  const agents = await storage.getAgentsByCompany(companyId);
+  let developer = agents.find(a => a.role === "DEVELOPER");
+  
+  if (!developer) {
+    developer = await createAgentForRole(companyId, "DEVELOPER");
+  }
+
+  const project = await storage.createDevProject({
+    companyId,
+    agentId: developer.id,
+    name,
+    description,
+    projectType,
+    techStack,
+    status: "planning",
+    progress: 0
+  });
+
+  await storage.createDevLog({
+    projectId: project.id,
+    agentId: developer.id,
+    logType: "info",
+    title: "Project Created",
+    content: `New ${projectType} project "${name}" initialized with tech stack: ${techStack.join(", ")}`,
+    status: "info"
+  });
+
+  await storage.createActivity({
+    companyId,
+    agentId: developer.id,
+    activityType: "task",
+    title: `Created project: ${name}`,
+    description: `Developer agent started new ${projectType} project`
+  });
+
+  return project;
+}
+
+// Generate code for a project file
+export async function generateCodeForProject(
+  projectId: string,
+  prompt: string,
+  filePath: string = "src/index.ts",
+  language: string = "typescript"
+): Promise<{ file: InsertDevFile; log: InsertDevLog } | null> {
+  const project = await storage.getDevProject(projectId);
+  if (!project) return null;
+
+  const developer = project.agentId ? await storage.getAgent(project.agentId) : null;
+  const company = await storage.getCompany(project.companyId);
+
+  if (!developer || !company) return null;
+
+  try {
+    await storage.updateAgent(developer.id, { status: "processing" });
+
+    // Get existing files for context
+    const existingFiles = await storage.getDevFiles(projectId);
+    const fileContext = existingFiles.map(f => `File: ${f.path}\n\`\`\`${f.language}\n${f.content}\n\`\`\``).join("\n\n");
+
+    const response = await openai.chat.completions.create({
+      model: "gpt-5",
+      messages: [
+        {
+          role: "system",
+          content: `You are Sam Replit, an expert software developer agent. You write clean, production-quality code.
+You are building software for ${company.name} (${company.description || "a technology company"}).
+
+Project: ${project.name}
+Type: ${project.projectType}
+Tech Stack: ${(project.techStack as string[] || []).join(", ")}
+
+${fileContext ? `Existing project files:\n${fileContext}` : "This is a new project with no files yet."}
+
+Generate complete, working code for the requested file. Include:
+- Proper imports and exports
+- Error handling
+- TypeScript types (if applicable)
+- Comments explaining complex logic
+- Best practices for the language/framework
+
+Return ONLY the code content, no explanations or markdown code blocks.`
+        },
+        {
+          role: "user",
+          content: `Create or update file: ${filePath}\n\nRequirements: ${prompt}`
+        }
+      ],
+      max_completion_tokens: 4000
+    });
+
+    await storage.updateAgent(developer.id, { status: "idle" });
+
+    const codeContent = response.choices[0]?.message?.content || "// Generated code placeholder";
+
+    // Check if file already exists
+    const existingFile = existingFiles.find(f => f.path === filePath);
+    
+    let file: InsertDevFile;
+    if (existingFile) {
+      await storage.updateDevFile(existingFile.id, {
+        content: codeContent,
+        version: (existingFile.version || 1) + 1
+      });
+      file = { ...existingFile, content: codeContent, version: (existingFile.version || 1) + 1 };
+    } else {
+      const filename = filePath.split("/").pop() || "index.ts";
+      const newFile = await storage.createDevFile({
+        projectId,
+        path: filePath,
+        filename,
+        language,
+        content: codeContent,
+        status: "draft"
+      });
+      file = newFile;
+    }
+
+    const log = await storage.createDevLog({
+      projectId,
+      agentId: developer.id,
+      logType: "code_gen",
+      title: `Generated: ${filePath}`,
+      content: `Generated ${codeContent.split("\n").length} lines of ${language} code`,
+      status: "success"
+    });
+
+    // Update project progress
+    const totalFiles = existingFiles.length + (existingFile ? 0 : 1);
+    const newProgress = Math.min(90, (totalFiles * 15) + 10);
+    await storage.updateDevProject(projectId, { 
+      status: "in_progress",
+      progress: newProgress
+    });
+
+    await storage.createActivity({
+      companyId: project.companyId,
+      agentId: developer.id,
+      activityType: "task",
+      title: `Code generated: ${filePath}`,
+      description: `Developer wrote ${language} code for ${project.name}`
+    });
+
+    return { file: file as InsertDevFile, log };
+  } catch (error) {
+    console.error("Error generating code:", error);
+    if (developer) {
+      await storage.updateAgent(developer.id, { status: "idle" });
+    }
+    
+    await storage.createDevLog({
+      projectId,
+      agentId: developer?.id || null,
+      logType: "error",
+      title: "Code generation failed",
+      content: `Error: ${error instanceof Error ? error.message : "Unknown error"}`,
+      status: "error"
+    });
+    
+    return null;
   }
 }

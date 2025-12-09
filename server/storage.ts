@@ -1,5 +1,5 @@
 import { 
-  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent, financialTransactions, calendarEvents, agentMetrics, knowledgeBase, tasks,
+  companies, agents, agentMessages, activities, memories, improvements, boardCommands, users, files, marketingContent, financialTransactions, calendarEvents, agentMetrics, knowledgeBase, tasks, devProjects, devFiles, devLogs,
   type Company, type InsertCompany,
   type Agent, type InsertAgent,
   type AgentMessage, type InsertAgentMessage,
@@ -14,7 +14,10 @@ import {
   type CalendarEvent, type InsertCalendarEvent,
   type AgentMetric, type InsertAgentMetric,
   type KnowledgeEntry, type InsertKnowledgeEntry,
-  type Task, type InsertTask
+  type Task, type InsertTask,
+  type DevProject, type InsertDevProject,
+  type DevFile, type InsertDevFile,
+  type DevLog, type InsertDevLog
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, or, inArray } from "drizzle-orm";
@@ -124,6 +127,25 @@ export interface IStorage {
   createTask(data: InsertTask): Promise<Task>;
   updateTask(id: string, data: Partial<InsertTask>): Promise<Task | undefined>;
   deleteTask(id: string): Promise<void>;
+
+  // Development Projects
+  getDevProjects(): Promise<DevProject[]>;
+  getDevProjectsByCompany(companyId: string): Promise<DevProject[]>;
+  getDevProject(id: string): Promise<DevProject | undefined>;
+  createDevProject(data: InsertDevProject): Promise<DevProject>;
+  updateDevProject(id: string, data: Partial<InsertDevProject>): Promise<DevProject | undefined>;
+  deleteDevProject(id: string): Promise<void>;
+
+  // Development Files
+  getDevFiles(projectId: string): Promise<DevFile[]>;
+  getDevFile(id: string): Promise<DevFile | undefined>;
+  createDevFile(data: InsertDevFile): Promise<DevFile>;
+  updateDevFile(id: string, data: Partial<InsertDevFile>): Promise<DevFile | undefined>;
+  deleteDevFile(id: string): Promise<void>;
+
+  // Development Logs
+  getDevLogs(projectId: string): Promise<DevLog[]>;
+  createDevLog(data: InsertDevLog): Promise<DevLog>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -486,6 +508,68 @@ export class DatabaseStorage implements IStorage {
 
   async deleteTask(id: string): Promise<void> {
     await db.delete(tasks).where(eq(tasks.id, id));
+  }
+
+  // Development Projects
+  async getDevProjects(): Promise<DevProject[]> {
+    return await db.select().from(devProjects).orderBy(desc(devProjects.createdAt));
+  }
+
+  async getDevProjectsByCompany(companyId: string): Promise<DevProject[]> {
+    return await db.select().from(devProjects).where(eq(devProjects.companyId, companyId)).orderBy(desc(devProjects.createdAt));
+  }
+
+  async getDevProject(id: string): Promise<DevProject | undefined> {
+    const [project] = await db.select().from(devProjects).where(eq(devProjects.id, id));
+    return project;
+  }
+
+  async createDevProject(data: InsertDevProject): Promise<DevProject> {
+    const [project] = await db.insert(devProjects).values(data).returning();
+    return project;
+  }
+
+  async updateDevProject(id: string, data: Partial<InsertDevProject>): Promise<DevProject | undefined> {
+    const [project] = await db.update(devProjects).set({ ...data, updatedAt: new Date() }).where(eq(devProjects.id, id)).returning();
+    return project;
+  }
+
+  async deleteDevProject(id: string): Promise<void> {
+    await db.delete(devProjects).where(eq(devProjects.id, id));
+  }
+
+  // Development Files
+  async getDevFiles(projectId: string): Promise<DevFile[]> {
+    return await db.select().from(devFiles).where(eq(devFiles.projectId, projectId)).orderBy(devFiles.path);
+  }
+
+  async getDevFile(id: string): Promise<DevFile | undefined> {
+    const [file] = await db.select().from(devFiles).where(eq(devFiles.id, id));
+    return file;
+  }
+
+  async createDevFile(data: InsertDevFile): Promise<DevFile> {
+    const [file] = await db.insert(devFiles).values(data).returning();
+    return file;
+  }
+
+  async updateDevFile(id: string, data: Partial<InsertDevFile>): Promise<DevFile | undefined> {
+    const [file] = await db.update(devFiles).set({ ...data, updatedAt: new Date() }).where(eq(devFiles.id, id)).returning();
+    return file;
+  }
+
+  async deleteDevFile(id: string): Promise<void> {
+    await db.delete(devFiles).where(eq(devFiles.id, id));
+  }
+
+  // Development Logs
+  async getDevLogs(projectId: string): Promise<DevLog[]> {
+    return await db.select().from(devLogs).where(eq(devLogs.projectId, projectId)).orderBy(desc(devLogs.createdAt));
+  }
+
+  async createDevLog(data: InsertDevLog): Promise<DevLog> {
+    const [log] = await db.insert(devLogs).values(data).returning();
+    return log;
   }
 }
 
