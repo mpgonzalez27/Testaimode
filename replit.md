@@ -96,3 +96,8 @@ Following Linear-inspired design with:
 - Automated Accounting Records with Zod schema validation, field whitelisting, status transitions
 - Calendar Integration with events, reminders, company/agent assignment
 - Knowledge Base for cross-company learning with categorization, tagging, success scoring
+- **Background Worker System (December 2024)**: Continuous agent operation with 30-second interval processing
+  - Agents work autonomously even when user is away
+  - Task start/end activity logging for visibility
+  - Real-time WebSocket broadcasts for agent status changes
+  - Dashboard worker status indicator showing active/idle state and pending tasks
