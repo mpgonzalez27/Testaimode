@@ -5,6 +5,7 @@ import { Client } from "@replit/object-storage";
 import multer from "multer";
 import { storage } from "./storage";
 import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord } from "./aiAgents";
+import { getWorkerStatus, startBackgroundWorker, stopBackgroundWorker, setBroadcast } from "./backgroundWorker";
 import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema } from "@shared/schema";
 import { z } from "zod";
 
@@ -22,7 +23,7 @@ function getObjectStorage(): Client {
 // Store WebSocket connections for real-time updates
 const clients: Set<WebSocket> = new Set();
 
-function broadcast(type: string, data: unknown) {
+export function broadcast(type: string, data: unknown) {
   const message = JSON.stringify({ type, data });
   clients.forEach((client) => {
     if (client.readyState === WebSocket.OPEN) {
@@ -32,6 +33,34 @@ function broadcast(type: string, data: unknown) {
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<void> {
+  // Set up broadcast for background worker
+  setBroadcast(broadcast);
+  
+  // Start background worker (runs every 30 seconds)
+  startBackgroundWorker(30000);
+  
+  // ============ Worker Status ============
+  app.get("/api/worker/status", async (req, res) => {
+    try {
+      const status = await getWorkerStatus();
+      res.json(status);
+    } catch (error) {
+      console.error("Error getting worker status:", error);
+      res.status(500).json({ error: "Failed to get worker status" });
+    }
+  });
+
+  app.post("/api/worker/trigger", async (req, res) => {
+    try {
+      await processMessageQueue();
+      const status = await getWorkerStatus();
+      res.json({ triggered: true, ...status });
+    } catch (error) {
+      console.error("Error triggering worker:", error);
+      res.status(500).json({ error: "Failed to trigger worker" });
+    }
+  });
+
   // ============ Companies ============
   app.get("/api/companies", async (req, res) => {
     try {

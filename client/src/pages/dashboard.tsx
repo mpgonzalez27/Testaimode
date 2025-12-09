@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Activity as ActivityIcon, Play, Pause } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { CommandInterface } from "@/components/command-interface";
 import { MetricsCards } from "@/components/metrics-cards";
 import { CompanyCard } from "@/components/company-card";
@@ -12,6 +13,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { Company, Agent, Activity, Memory } from "@shared/schema";
 import { apiRequest } from "@/lib/queryClient";
 import { queryClient } from "@/lib/queryClient";
+
+interface WorkerStatus {
+  running: boolean;
+  processing: boolean;
+  pendingTasks: number;
+}
 
 export default function Dashboard() {
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -33,7 +40,14 @@ export default function Dashboard() {
     queryKey: ["/api/memories"],
   });
 
+  const { data: workerStatus } = useQuery<WorkerStatus>({
+    queryKey: ["/api/worker/status"],
+    refetchInterval: 5000,
+  });
+
   const isLoading = companiesLoading || agentsLoading;
+
+  const processingAgents = agents.filter(a => a.status === "processing");
 
   const handleStatusChange = async (companyId: string, status: string) => {
     await apiRequest("PATCH", `/api/companies/${companyId}`, { status });
@@ -63,10 +77,39 @@ export default function Dashboard() {
               Manage your AI-powered startup portfolio
             </p>
           </div>
-          <Button onClick={() => setShowCreateModal(true)} data-testid="button-new-company">
-            <Plus className="mr-2 h-4 w-4" />
-            New Company
-          </Button>
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted/50 border" data-testid="worker-status">
+              {workerStatus?.running ? (
+                <>
+                  <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse" />
+                  <span className="text-xs font-medium">Agents Active</span>
+                </>
+              ) : (
+                <>
+                  <div className="h-2 w-2 rounded-full bg-yellow-500" />
+                  <span className="text-xs font-medium">Agents Idle</span>
+                </>
+              )}
+              {workerStatus?.processing && (
+                <Badge variant="secondary" className="text-xs">Processing</Badge>
+              )}
+              {(workerStatus?.pendingTasks ?? 0) > 0 && (
+                <Badge variant="outline" className="text-xs">{workerStatus?.pendingTasks} pending</Badge>
+              )}
+            </div>
+            {processingAgents.length > 0 && (
+              <div className="flex items-center gap-2" data-testid="processing-agents">
+                <ActivityIcon className="h-4 w-4 text-blue-500 animate-spin" />
+                <span className="text-xs text-muted-foreground">
+                  {processingAgents.map(a => a.name.split(' ')[0]).join(', ')} working...
+                </span>
+              </div>
+            )}
+            <Button onClick={() => setShowCreateModal(true)} data-testid="button-new-company">
+              <Plus className="mr-2 h-4 w-4" />
+              New Company
+            </Button>
+          </div>
         </div>
 
         <CommandInterface />
