@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Company, Agent, Memory } from "@shared/schema";
 import { formatDistanceToNow } from "date-fns";
 
@@ -48,10 +49,10 @@ export default function MemoryPage() {
     return matchesSearch;
   });
 
-  const allTags = [...new Set(memories.flatMap((m) => (m.tags as string[]) || []))];
+  const allTags = Array.from(new Set(memories.flatMap((m) => (m.tags as string[]) || [])));
 
   return (
-    <div className="flex-1 overflow-auto">
+    <ScrollArea className="flex-1 h-full">
       <div className="p-6 space-y-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight" data-testid="text-page-title">
@@ -207,6 +208,6 @@ export default function MemoryPage() {
           </TabsContent>
         </Tabs>
       </div>
-    </div>
+    </ScrollArea>
   );
 }
