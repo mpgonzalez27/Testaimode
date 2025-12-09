@@ -74,6 +74,7 @@ WebSocket connection broadcasts:
 - `dev_projects` - Software development projects built by Developer agent
 - `dev_files` - Code files within development projects
 - `dev_logs` - Build, test, and deployment logs for projects
+- `board_room_messages` - Board room chat messages with user and agent participants
 
 ## Running the Application
 
@@ -126,3 +127,10 @@ Following Linear-inspired design with:
   - Project progress monitoring (0-100%)
   - Real-time auto-refresh while building
   - "Add Feature" button for follow-up requests after initial build
+- **Board Room Chat (December 2024)**: Real-time discussions with management team
+  - Chat interface for board meeting-style discussions with all C-suite agents
+  - Intelligent agent routing: messages analyzed for relevance to specific roles
+  - Cost-lean design: max 3 agents respond per message based on content keywords
+  - CEO responds to strategic topics or when no specific role matches
+  - Real-time WebSocket updates for instant message delivery
+  - Per-company message history with full conversation persistence
