@@ -101,3 +101,10 @@ Following Linear-inspired design with:
   - Task start/end activity logging for visibility
   - Real-time WebSocket broadcasts for agent status changes
   - Dashboard worker status indicator showing active/idle state and pending tasks
+- **Company Kickoff Workflow (December 2024)**: Interactive company onboarding
+  - CEO generates 3-5 clarifying questions after company creation
+  - Questions appear as blocked_user tasks in Task Center "Waiting on You" tab
+  - Users answer via textarea in expanded task view
+  - Answers stored in agent memory for context
+  - After all questions answered, CEO generates action plan with 3-4 initial tasks
+  - Fallback questions and action plan items ensure workflow continues even if AI fails
