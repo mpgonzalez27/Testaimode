@@ -5,7 +5,7 @@ import { Client } from "@replit/object-storage";
 import multer from "multer";
 import OpenAI from "openai";
 import { storage } from "./storage";
-import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord, processKickoffAnswer, createDevProject, generateCodeForProject } from "./aiAgents";
+import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord, processKickoffAnswer, createDevProject, generateCodeForProject, startAutonomousBuild } from "./aiAgents";
 import { getWorkerStatus, startBackgroundWorker, stopBackgroundWorker, setBroadcast } from "./backgroundWorker";
 import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema, insertTaskSchema, taskStatuses, taskPriorities, type Agent } from "@shared/schema";
 import { z } from "zod";
@@ -1580,6 +1580,32 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (error) {
       console.error("Error fetching dev logs:", error);
       res.status(500).json({ error: "Failed to fetch dev logs" });
+    }
+  });
+
+  // Retry/restart stalled build
+  app.post("/api/dev-projects/:projectId/retry", async (req, res) => {
+    try {
+      const project = await storage.getDevProject(req.params.projectId);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      // Reset project status for retry
+      await storage.updateDevProject(project.id, { 
+        status: "planning", 
+        progress: 0 
+      });
+
+      // Start fresh autonomous build
+      startAutonomousBuild(project.id).catch((err: Error) => {
+        console.error("Error retrying build:", err);
+      });
+
+      res.json({ message: "Build restarted", projectId: project.id });
+    } catch (error) {
+      console.error("Error retrying build:", error);
+      res.status(500).json({ error: "Failed to retry build" });
     }
   });
 

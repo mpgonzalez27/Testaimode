@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import { storage } from "./storage";
 import type { Agent, Company, InsertAgent, InsertActivity, InsertMemory, InsertImprovement, InsertMarketingContent, InsertTask, InsertDevProject, InsertDevFile, InsertDevLog, DevProject } from "@shared/schema";
 
-// the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
+// Using gpt-4o for Replit AI integration compatibility
 const openai = new OpenAI({
   baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
   apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY
@@ -136,7 +136,7 @@ async function handleCompanyCreation(command: string, businessDescription: strin
   try {
     // Use AI to generate company details
     const response = await openai.chat.completions.create({
-      model: "gpt-5",
+      model: "gpt-4o",
       response_format: { type: "json_object" },
       messages: [
         {
@@ -230,7 +230,7 @@ async function routeCommandToAgents(command: string): Promise<{ message: string 
     await storage.updateAgent(ceo.id, { status: "processing" });
 
     const response = await openai.chat.completions.create({
-      model: "gpt-5",
+      model: "gpt-4o",
       messages: [
         {
           role: "system",
@@ -308,7 +308,7 @@ export async function agentCommunicate(
 
     try {
       const response = await openai.chat.completions.create({
-        model: "gpt-5",
+        model: "gpt-4o",
         messages: [
           {
             role: "system",
@@ -359,7 +359,7 @@ export async function processMessageQueue(): Promise<void> {
         await storage.updateAgent(receiver.id, { status: "processing" });
 
         const response = await openai.chat.completions.create({
-          model: "gpt-5",
+          model: "gpt-4o",
           messages: [
             {
               role: "system",
@@ -425,7 +425,7 @@ export async function initiateAgentCollaboration(
     await storage.updateAgent(initiator.id, { status: "processing" });
 
     const analysisResponse = await openai.chat.completions.create({
-      model: "gpt-5",
+      model: "gpt-4o",
       response_format: { type: "json_object" },
       messages: [
         {
@@ -504,7 +504,7 @@ export async function generateImprovement(agentId: string): Promise<InsertImprov
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-5",
+      model: "gpt-4o",
       response_format: { type: "json_object" },
       messages: [
         {
@@ -587,7 +587,7 @@ export async function generateMarketingContent(
     await storage.updateAgent(agent.id, { status: "processing" });
 
     const response = await openai.chat.completions.create({
-      model: "gpt-5",
+      model: "gpt-4o",
       response_format: { type: "json_object" },
       messages: [
         {
@@ -903,7 +903,7 @@ export async function initiateCompanyKickoff(
     await storage.updateAgent(ceoAgentId, { status: "processing" });
 
     const response = await openai.chat.completions.create({
-      model: "gpt-5",
+      model: "gpt-4o",
       response_format: { type: "json_object" },
       messages: [
         {
@@ -1058,7 +1058,7 @@ async function startCompanyBuild(companyId: string, ceoAgentId: string): Promise
     await storage.updateAgent(ceoAgentId, { status: "processing" });
 
     const response = await openai.chat.completions.create({
-      model: "gpt-5",
+      model: "gpt-4o",
       response_format: { type: "json_object" },
       messages: [
         {
@@ -1223,7 +1223,7 @@ export async function startAutonomousBuild(projectId: string): Promise<void> {
 
     // Step 1: Analyze project and decide on architecture
     const analysisResponse = await openai.chat.completions.create({
-      model: "gpt-5",
+      model: "gpt-4o",
       response_format: { type: "json_object" },
       messages: [
         {
@@ -1343,7 +1343,7 @@ ${(project.techStack as string[] || []).length > 0 ? `Client suggested stack: ${
       const fileLanguage = getLanguageFromPath(fileSpec.path);
       
       const codeResponse = await openai.chat.completions.create({
-        model: "gpt-5",
+        model: "gpt-4o",
         messages: [
           {
             role: "system",
