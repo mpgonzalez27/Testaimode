@@ -1647,17 +1647,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return res.json({ userMessage, agentResponses: [] });
       }
 
-      // Gather comprehensive company context
-      const company = await storage.getCompany(companyId);
-      const activities = await storage.getActivitiesByCompany(companyId);
+      // Gather comprehensive company context - execute queries in parallel for better performance
+      const [company, activities, tasks, devProjects, memories, recentMessages] = await Promise.all([
+        storage.getCompany(companyId),
+        storage.getActivitiesByCompany(companyId),
+        storage.getTasksByCompany(companyId),
+        storage.getDevProjectsByCompany(companyId),
+        storage.getMemoriesByCompany(companyId),
+        storage.getBoardRoomMessages(companyId)
+      ]);
       const recentActivities = activities.slice(0, 10);
-      const tasks = await storage.getTasksByCompany(companyId);
-      const devProjects = await storage.getDevProjectsByCompany(companyId);
-      const memories = await storage.getMemoriesByCompany(companyId);
       const recentMemories = memories.slice(0, 5);
-      
-      // Get recent conversation context (last 10 messages)
-      const recentMessages = await storage.getBoardRoomMessages(companyId);
       const contextMessages = recentMessages.slice(-10).map(m => ({
         role: m.senderType === "user" ? "Board Chair" : (agents.find(a => a.id === m.agentId)?.role || "Agent"),
         content: m.content
