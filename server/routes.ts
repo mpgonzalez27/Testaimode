@@ -10,7 +10,10 @@ import { getWorkerStatus, startBackgroundWorker, stopBackgroundWorker, setBroadc
 import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema, insertTaskSchema, taskStatuses, taskPriorities, type Agent } from "@shared/schema";
 import { z } from "zod";
 
-const openai = new OpenAI();
+const openai = new OpenAI({
+  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY
+});
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } }); // 50MB limit
 
@@ -66,7 +69,7 @@ function selectRelevantAgents(content: string, agents: Agent[]): Agent[] {
   }
   
   // Get unique roles, limit to 3 agents
-  const uniqueRoles = [...new Set(relevantRoles)].slice(0, 3);
+  const uniqueRoles = Array.from(new Set(relevantRoles)).slice(0, 3);
   
   // If still no matches, have CEO respond
   if (uniqueRoles.length === 0) {

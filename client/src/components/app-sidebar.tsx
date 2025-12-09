@@ -13,6 +13,7 @@ import {
   BookOpen,
   FolderOpen,
   Code2,
+  Users,
   Settings,
   Zap
 } from "lucide-react";
@@ -45,6 +46,11 @@ const mainNavItems = [
     title: "Agents",
     url: "/agents",
     icon: Bot,
+  },
+  {
+    title: "Board Room",
+    url: "/board-room",
+    icon: Users,
   },
   {
     title: "Development",

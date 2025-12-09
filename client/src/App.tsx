@@ -24,6 +24,7 @@ import Calendar from "@/pages/calendar";
 import Knowledge from "@/pages/knowledge";
 import Files from "@/pages/files";
 import Development from "@/pages/development";
+import BoardRoom from "@/pages/board-room";
 import Settings from "@/pages/settings";
 import NotFound from "@/pages/not-found";
 
@@ -50,6 +51,7 @@ function Router() {
       <Route path="/knowledge" component={Knowledge} />
       <Route path="/files" component={Files} />
       <Route path="/development" component={Development} />
+      <Route path="/board-room" component={BoardRoom} />
       <Route path="/settings" component={Settings} />
       <Route component={NotFound} />
     </Switch>
