@@ -21,7 +21,7 @@ export const companiesRelations = relations(companies, ({ many }) => ({
 }));
 
 // Agent roles enum values
-export const agentRoles = ["CEO", "CFO", "LEGAL", "HR", "CTO", "CMO", "COO"] as const;
+export const agentRoles = ["CEO", "CFO", "LEGAL", "HR", "CTO", "CMO", "COO", "DEVELOPER"] as const;
 export type AgentRole = typeof agentRoles[number];
 
 // Agents table - AI agents assigned to companies
@@ -304,6 +304,83 @@ export const knowledgeBaseRelations = relations(knowledgeBase, ({ one }) => ({
   }),
 }));
 
+// Development projects - software being built for companies
+export const devProjects = pgTable("dev_projects", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  agentId: varchar("agent_id").references(() => agents.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  description: text("description"),
+  projectType: text("project_type").notNull().default("web_app"), // web_app, mobile_app, api, library, script
+  techStack: jsonb("tech_stack").$type<string[]>().default([]),
+  status: text("status").notNull().default("planning"), // planning, in_progress, testing, deployed, paused
+  progress: integer("progress").default(0), // 0-100
+  repository: text("repository"), // git repo URL if applicable
+  deploymentUrl: text("deployment_url"),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const devProjectsRelations = relations(devProjects, ({ one, many }) => ({
+  company: one(companies, {
+    fields: [devProjects.companyId],
+    references: [companies.id],
+  }),
+  agent: one(agents, {
+    fields: [devProjects.agentId],
+    references: [agents.id],
+  }),
+  files: many(devFiles),
+  logs: many(devLogs),
+}));
+
+// Development files - code files within projects
+export const devFiles = pgTable("dev_files", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id").notNull().references(() => devProjects.id, { onDelete: "cascade" }),
+  path: text("path").notNull(), // file path within project
+  filename: text("filename").notNull(),
+  language: text("language").notNull().default("typescript"), // typescript, javascript, python, etc
+  content: text("content").notNull(),
+  version: integer("version").default(1),
+  status: text("status").notNull().default("draft"), // draft, review, approved, deployed
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const devFilesRelations = relations(devFiles, ({ one }) => ({
+  project: one(devProjects, {
+    fields: [devFiles.projectId],
+    references: [devProjects.id],
+  }),
+}));
+
+// Development logs - build and activity logs
+export const devLogs = pgTable("dev_logs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id").notNull().references(() => devProjects.id, { onDelete: "cascade" }),
+  agentId: varchar("agent_id").references(() => agents.id, { onDelete: "set null" }),
+  logType: text("log_type").notNull(), // build, test, deploy, error, info, code_gen
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  status: text("status").notNull().default("info"), // info, success, warning, error
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const devLogsRelations = relations(devLogs, ({ one }) => ({
+  project: one(devProjects, {
+    fields: [devLogs.projectId],
+    references: [devProjects.id],
+  }),
+  agent: one(agents, {
+    fields: [devLogs.agentId],
+    references: [agents.id],
+  }),
+}));
+
 // Task status enum values
 export const taskStatuses = ["pending", "in_progress", "blocked_user", "completed", "cancelled"] as const;
 export type TaskStatus = typeof taskStatuses[number];
@@ -364,6 +441,9 @@ export const insertAgentMetricSchema = createInsertSchema(agentMetrics).omit({ i
 export const insertKnowledgeBaseSchema = createInsertSchema(knowledgeBase).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertTaskSchema = createInsertSchema(tasks).omit({ id: true, createdAt: true, updatedAt: true, completedAt: true });
 export const insertUserSchema = createInsertSchema(users).pick({ username: true, password: true });
+export const insertDevProjectSchema = createInsertSchema(devProjects).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertDevFileSchema = createInsertSchema(devFiles).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertDevLogSchema = createInsertSchema(devLogs).omit({ id: true, createdAt: true });
 
 // Types
 export type Company = typeof companies.$inferSelect;
@@ -410,3 +490,12 @@ export type InsertTask = z.infer<typeof insertTaskSchema>;
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
+
+export type DevProject = typeof devProjects.$inferSelect;
+export type InsertDevProject = z.infer<typeof insertDevProjectSchema>;
+
+export type DevFile = typeof devFiles.$inferSelect;
+export type InsertDevFile = z.infer<typeof insertDevFileSchema>;
+
+export type DevLog = typeof devLogs.$inferSelect;
+export type InsertDevLog = z.infer<typeof insertDevLogSchema>;
