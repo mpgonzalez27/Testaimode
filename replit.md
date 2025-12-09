@@ -108,3 +108,8 @@ Following Linear-inspired design with:
   - Answers stored in agent memory for context
   - After all questions answered, CEO generates action plan with 3-4 initial tasks
   - Fallback questions and action plan items ensure workflow continues even if AI fails
+- **Responsive UI Improvements (December 2024)**: Mobile-friendly dashboard
+  - Task Center tab panels now have scrollable containers (300px height)
+  - Mobile view toggle button in header (smartphone/monitor icons)
+  - Mobile mode: single-column layout, condensed header, smaller buttons
+  - Setting persists to localStorage
