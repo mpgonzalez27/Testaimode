@@ -1612,16 +1612,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       });
       broadcast("boardRoom:message", userMessage);
 
-      // Get all management agents for this company (excluding DEVELOPER)
+      // Get all agents for this company
       const agents = await storage.getAgentsByCompany(companyId);
       const managementAgents = agents.filter(a => a.role !== "DEVELOPER");
+      const developerAgent = agents.find(a => a.role === "DEVELOPER");
       
       if (managementAgents.length === 0) {
         return res.json({ userMessage, agentResponses: [] });
       }
 
-      // Get company info for context
+      // Gather comprehensive company context
       const company = await storage.getCompany(companyId);
+      const activities = await storage.getActivitiesByCompany(companyId);
+      const recentActivities = activities.slice(0, 10);
+      const tasks = await storage.getTasksByCompany(companyId);
+      const devProjects = await storage.getDevProjectsByCompany(companyId);
+      const memories = await storage.getMemoriesByCompany(companyId);
+      const recentMemories = memories.slice(0, 5);
       
       // Get recent conversation context (last 10 messages)
       const recentMessages = await storage.getBoardRoomMessages(companyId);
@@ -1630,8 +1637,33 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         content: m.content
       }));
 
+      // Build comprehensive company context string
+      const companyContext = `
+COMPANY OVERVIEW:
+- Name: ${company?.name || "Unknown"}
+- Industry: ${company?.industry || "Not specified"}
+- Description: ${company?.description || "No description"}
+- Status: ${company?.status || "active"}
+
+CURRENT TEAM (${agents.length} agents):
+${agents.map(a => `- ${a.name} (${a.role}): ${a.status}`).join("\n")}
+
+ACTIVE TASKS (${tasks.length} total):
+${tasks.slice(0, 5).map(t => `- [${t.status}] ${t.title} (Priority: ${t.priority})`).join("\n") || "No active tasks"}
+
+DEVELOPMENT PROJECTS (${devProjects.length} total):
+${devProjects.map(p => `- ${p.name}: ${p.status} (${p.progress}% complete) - ${p.techStack || "No tech stack"}`).join("\n") || "No development projects"}
+
+RECENT ACTIVITIES:
+${recentActivities.map(a => `- ${a.description}`).join("\n") || "No recent activities"}
+
+KEY MEMORIES/DECISIONS:
+${recentMemories.map(m => `- ${m.content}`).join("\n") || "No stored memories"}
+`;
+
       // Each agent responds in the board room context
       const agentResponses = [];
+      const actionsExecuted: string[] = [];
       
       // Pick 1-3 relevant agents to respond based on context
       const relevantAgents = selectRelevantAgents(content, managementAgents);
@@ -1649,10 +1681,22 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
 ${agent.systemPrompt || ""}
 
-Keep your responses concise and professional (2-4 sentences). Focus on your area of expertise:
-${getRoleContext(agent.role)}
+YOUR EXPERTISE: ${getRoleContext(agent.role)}
 
-Only respond if the topic is relevant to your role. If it's not directly relevant, you may briefly acknowledge and defer to another executive.`
+${companyContext}
+
+INSTRUCTIONS:
+1. Give substantive, actionable advice based on your role and the company context above.
+2. Reference specific projects, tasks, or team members when relevant.
+3. If the Board Chair requests an action, respond with your professional opinion AND include an ACTION command at the end.
+
+AVAILABLE ACTIONS (include at the END of your response if the user requests something actionable):
+- ACTION:CREATE_PROJECT:{"name":"project name","description":"what to build"}
+- ACTION:ADD_AGENT:{"role":"ROLE_NAME","focus":"specialty focus"}
+- ACTION:CREATE_TASK:{"title":"task title","description":"details","priority":"high|medium|low"}
+- ACTION:START_BUILD:{"projectId":"id","instructions":"what to build or add"}
+
+Only include an ACTION if the Board Chair explicitly requests something to be done. Keep responses professional and 3-6 sentences.`
               },
               ...contextMessages.map(m => ({
                 role: "user" as const,
@@ -1660,13 +1704,80 @@ Only respond if the topic is relevant to your role. If it's not directly relevan
               })),
               {
                 role: "user",
-                content: `Board Chair: ${content}\n\nRespond as ${agent.role}.`
+                content: `Board Chair: ${content}`
               }
             ],
-            max_completion_tokens: 300
+            max_completion_tokens: 600
           });
 
-          const agentContent = response.choices[0]?.message?.content || "I acknowledge your message.";
+          let agentContent = response.choices[0]?.message?.content || "I acknowledge your message and will consider this matter.";
+          
+          // Parse and execute any actions from the response
+          const actionMatch = agentContent.match(/ACTION:(\w+):(\{.*\})/);
+          if (actionMatch) {
+            const actionType = actionMatch[1];
+            try {
+              const actionData = JSON.parse(actionMatch[2]);
+              
+              // Execute the action
+              if (actionType === "CREATE_PROJECT" && developerAgent) {
+                const project = await createDevProject(
+                  companyId,
+                  developerAgent.id.toString(),
+                  actionData.name,
+                  actionData.description
+                );
+                actionsExecuted.push(`Created project: ${actionData.name}`);
+                
+                // Log activity
+                await storage.createActivity({
+                  companyId,
+                  agentId: developerAgent.id,
+                  type: "project_created",
+                  description: `${agent.name} initiated new project: ${actionData.name}`,
+                  metadata: { projectId: project.id }
+                });
+                broadcast("activity:created", { companyId });
+              } else if (actionType === "ADD_AGENT") {
+                const existingRoles = agents.map(a => a.role);
+                if (!existingRoles.includes(actionData.role)) {
+                  const newAgent = await createAgentForRole(companyId, actionData.role, actionData.focus);
+                  actionsExecuted.push(`Added new agent: ${newAgent.name} (${actionData.role})`);
+                  broadcast("agent:created", newAgent);
+                } else {
+                  actionsExecuted.push(`Agent with role ${actionData.role} already exists`);
+                }
+              } else if (actionType === "CREATE_TASK") {
+                const task = await storage.createTask({
+                  companyId,
+                  agentId: agent.id,
+                  title: actionData.title,
+                  description: actionData.description || "",
+                  priority: actionData.priority || "medium",
+                  status: "pending"
+                });
+                actionsExecuted.push(`Created task: ${actionData.title}`);
+                broadcast("task:created", task);
+              } else if (actionType === "START_BUILD" && developerAgent) {
+                // Find the project and trigger code generation
+                const projectId = actionData.projectId || devProjects[0]?.id;
+                if (projectId) {
+                  generateCodeForProject(projectId.toString(), actionData.instructions || "Continue building");
+                  actionsExecuted.push(`Started building on project ${projectId}`);
+                }
+              }
+              
+              // Remove the ACTION line from visible message
+              agentContent = agentContent.replace(/ACTION:\w+:\{.*\}/, "").trim();
+            } catch (parseError) {
+              console.error("Failed to parse action:", parseError);
+            }
+          }
+          
+          // Add action confirmation to message if actions were executed
+          if (actionsExecuted.length > 0) {
+            agentContent += `\n\n[Actions taken: ${actionsExecuted.join(", ")}]`;
+          }
           
           const agentMessage = await storage.createBoardRoomMessage({
             companyId,
@@ -1685,7 +1796,7 @@ Only respond if the topic is relevant to your role. If it's not directly relevan
         }
       }
 
-      res.json({ userMessage, agentResponses });
+      res.json({ userMessage, agentResponses, actionsExecuted });
     } catch (error) {
       console.error("Error in board room chat:", error);
       res.status(500).json({ error: "Failed to process message" });
