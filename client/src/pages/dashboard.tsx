@@ -11,6 +11,7 @@ import { TaskCenter } from "@/components/task-center";
 import { CompanyCreationModal } from "@/components/company-creation-modal";
 import { AgentDetailSidebar } from "@/components/agent-detail-sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useMobileView } from "@/lib/mobile-view";
 import type { Company, Agent, Activity, Memory } from "@shared/schema";
 import { apiRequest } from "@/lib/queryClient";
 import { queryClient } from "@/lib/queryClient";
@@ -24,6 +25,7 @@ interface WorkerStatus {
 export default function Dashboard() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
+  const { isMobileView } = useMobileView();
 
   const { data: companies = [], isLoading: companiesLoading } = useQuery<Company[]>({
     queryKey: ["/api/companies"],
@@ -68,37 +70,39 @@ export default function Dashboard() {
 
   return (
     <div className="flex-1 overflow-auto">
-      <div className="p-6 space-y-6">
+      <div className={`space-y-6 ${isMobileView ? 'p-4' : 'p-6'}`}>
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight" data-testid="text-page-title">
+            <h1 className={`font-semibold tracking-tight ${isMobileView ? 'text-xl' : 'text-2xl'}`} data-testid="text-page-title">
               Board Dashboard
             </h1>
-            <p className="text-sm text-muted-foreground">
-              Manage your AI-powered startup portfolio
-            </p>
+            {!isMobileView && (
+              <p className="text-sm text-muted-foreground">
+                Manage your AI-powered startup portfolio
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-3 flex-wrap">
-            <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted/50 border" data-testid="worker-status">
+            <div className={`flex items-center gap-2 px-3 py-2 rounded-md bg-muted/50 border ${isMobileView ? 'text-xs' : ''}`} data-testid="worker-status">
               {workerStatus?.running ? (
                 <>
                   <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse" />
-                  <span className="text-xs font-medium">Agents Active</span>
+                  <span className="text-xs font-medium">{isMobileView ? 'Active' : 'Agents Active'}</span>
                 </>
               ) : (
                 <>
                   <div className="h-2 w-2 rounded-full bg-yellow-500" />
-                  <span className="text-xs font-medium">Agents Idle</span>
+                  <span className="text-xs font-medium">{isMobileView ? 'Idle' : 'Agents Idle'}</span>
                 </>
               )}
-              {workerStatus?.processing && (
+              {!isMobileView && workerStatus?.processing && (
                 <Badge variant="secondary" className="text-xs">Processing</Badge>
               )}
               {(workerStatus?.pendingTasks ?? 0) > 0 && (
-                <Badge variant="outline" className="text-xs">{workerStatus?.pendingTasks} pending</Badge>
+                <Badge variant="outline" className="text-xs">{workerStatus?.pendingTasks}</Badge>
               )}
             </div>
-            {processingAgents.length > 0 && (
+            {!isMobileView && processingAgents.length > 0 && (
               <div className="flex items-center gap-2" data-testid="processing-agents">
                 <ActivityIcon className="h-4 w-4 text-blue-500 animate-spin" />
                 <span className="text-xs text-muted-foreground">
@@ -106,9 +110,9 @@ export default function Dashboard() {
                 </span>
               </div>
             )}
-            <Button onClick={() => setShowCreateModal(true)} data-testid="button-new-company">
-              <Plus className="mr-2 h-4 w-4" />
-              New Company
+            <Button onClick={() => setShowCreateModal(true)} size={isMobileView ? "sm" : "default"} data-testid="button-new-company">
+              <Plus className={`${isMobileView ? '' : 'mr-2'} h-4 w-4`} />
+              {!isMobileView && "New Company"}
             </Button>
           </div>
         </div>
@@ -123,8 +127,8 @@ export default function Dashboard() {
           isLoading={isLoading}
         />
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2 space-y-4">
+        <div className={`grid gap-6 ${isMobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-3'}`}>
+          <div className={`space-y-4 ${isMobileView ? '' : 'lg:col-span-2'}`}>
             <div className="flex items-center justify-between gap-4">
               <h2 className="text-lg font-semibold">Active Companies</h2>
               <span className="text-sm text-muted-foreground">
@@ -133,7 +137,7 @@ export default function Dashboard() {
             </div>
             
             {isLoading ? (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className={`grid gap-4 ${isMobileView ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
                 {[1, 2, 3, 4].map((i) => (
                   <Skeleton key={i} className="h-48 rounded-lg" />
                 ))}
@@ -152,7 +156,7 @@ export default function Dashboard() {
                 </Button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className={`grid gap-4 ${isMobileView ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
                 {companies.map((company) => (
                   <CompanyCard
                     key={company.id}
@@ -165,14 +169,14 @@ export default function Dashboard() {
             )}
           </div>
 
-          <div className="lg:col-span-1 space-y-4">
+          <div className={`space-y-4 ${isMobileView ? '' : 'lg:col-span-1'}`}>
             <TaskCenter agents={agents} companies={companies} />
             <ActivityFeed
               activities={activities.slice(0, 15)}
               agents={agents}
               companies={companies}
               isLoading={activitiesLoading}
-              maxHeight="350px"
+              maxHeight={isMobileView ? "250px" : "350px"}
             />
           </div>
         </div>

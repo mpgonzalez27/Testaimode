@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Task, Agent, Company } from "@shared/schema";
 import { formatDistanceToNow } from "date-fns";
@@ -269,42 +270,52 @@ export function TaskCenter({ agents, companies }: TaskCenterProps) {
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="outstanding" className="mt-3 space-y-2">
-            {outstandingLoading ? (
+          <TabsContent value="outstanding" className="mt-3">
+            <ScrollArea className="h-[300px] pr-2">
               <div className="space-y-2">
-                <Skeleton className="h-16" />
-                <Skeleton className="h-16" />
+                {outstandingLoading ? (
+                  <>
+                    <Skeleton className="h-16" />
+                    <Skeleton className="h-16" />
+                  </>
+                ) : outstandingTasks.length === 0 ? (
+                  renderEmptyState("No outstanding tasks")
+                ) : (
+                  outstandingTasks.map(task => renderTaskCard(task, true))
+                )}
               </div>
-            ) : outstandingTasks.length === 0 ? (
-              renderEmptyState("No outstanding tasks")
-            ) : (
-              outstandingTasks.map(task => renderTaskCard(task, true))
-            )}
+            </ScrollArea>
           </TabsContent>
 
-          <TabsContent value="blocked" className="mt-3 space-y-2">
-            {blockedLoading ? (
+          <TabsContent value="blocked" className="mt-3">
+            <ScrollArea className="h-[300px] pr-2">
               <div className="space-y-2">
-                <Skeleton className="h-16" />
+                {blockedLoading ? (
+                  <Skeleton className="h-16" />
+                ) : blockedTasks.length === 0 ? (
+                  renderEmptyState("No tasks waiting for you")
+                ) : (
+                  blockedTasks.map(task => renderTaskCard(task, true))
+                )}
               </div>
-            ) : blockedTasks.length === 0 ? (
-              renderEmptyState("No tasks waiting for you")
-            ) : (
-              blockedTasks.map(task => renderTaskCard(task, true))
-            )}
+            </ScrollArea>
           </TabsContent>
 
-          <TabsContent value="history" className="mt-3 space-y-2">
-            {completedLoading ? (
+          <TabsContent value="history" className="mt-3">
+            <ScrollArea className="h-[300px] pr-2">
               <div className="space-y-2">
-                <Skeleton className="h-16" />
-                <Skeleton className="h-16" />
+                {completedLoading ? (
+                  <>
+                    <Skeleton className="h-16" />
+                    <Skeleton className="h-16" />
+                  </>
+                ) : completedTasks.length === 0 ? (
+                  renderEmptyState("No completed tasks yet")
+                ) : (
+                  completedTasks.map(task => renderTaskCard(task, false))
+                )}
               </div>
-            ) : completedTasks.length === 0 ? (
-              renderEmptyState("No completed tasks yet")
-            ) : (
-              completedTasks.map(task => renderTaskCard(task, false))
-            )}
+            </ScrollArea>
           </TabsContent>
         </Tabs>
       </CardContent>
