@@ -4,7 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { Client } from "@replit/object-storage";
 import multer from "multer";
 import { storage } from "./storage";
-import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord, processKickoffAnswer } from "./aiAgents";
+import { processCommand, createAgentForRole, agentCommunicate, generateImprovement, processMessageQueue, initiateAgentCollaboration, generateMarketingContent, generateFinancialRecord, processKickoffAnswer, createDevProject, generateCodeForProject } from "./aiAgents";
 import { getWorkerStatus, startBackgroundWorker, stopBackgroundWorker, setBroadcast } from "./backgroundWorker";
 import { insertCompanySchema, insertAgentSchema, insertMemorySchema, insertImprovementSchema, insertMarketingContentSchema, insertFinancialTransactionSchema, insertTaskSchema, taskStatuses, taskPriorities } from "@shared/schema";
 import { z } from "zod";
@@ -1335,6 +1335,190 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (error) {
       console.error("Error answering task:", error);
       res.status(500).json({ error: "Failed to process answer" });
+    }
+  });
+
+  // ============ Development Projects ============
+  app.get("/api/dev-projects", async (req, res) => {
+    try {
+      const { companyId } = req.query;
+      const projects = companyId 
+        ? await storage.getDevProjectsByCompany(companyId as string)
+        : await storage.getDevProjects();
+      res.json(projects);
+    } catch (error) {
+      console.error("Error fetching dev projects:", error);
+      res.status(500).json({ error: "Failed to fetch dev projects" });
+    }
+  });
+
+  app.get("/api/dev-projects/:id", async (req, res) => {
+    try {
+      const project = await storage.getDevProject(req.params.id);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+      res.json(project);
+    } catch (error) {
+      console.error("Error fetching dev project:", error);
+      res.status(500).json({ error: "Failed to fetch dev project" });
+    }
+  });
+
+  app.post("/api/dev-projects", async (req, res) => {
+    try {
+      const createProjectSchema = z.object({
+        companyId: z.string().uuid(),
+        name: z.string().min(1),
+        description: z.string().optional(),
+        projectType: z.enum(["web_app", "api", "mobile_app", "library", "script"]).optional(),
+        techStack: z.array(z.string()).optional()
+      });
+
+      const parseResult = createProjectSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          error: "Validation failed", 
+          details: parseResult.error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(", ")
+        });
+      }
+
+      const { companyId, name, description, projectType, techStack } = parseResult.data;
+      const project = await createDevProject(
+        companyId, 
+        name, 
+        description || "", 
+        projectType || "web_app", 
+        techStack || ["typescript", "react"]
+      );
+
+      broadcast("devProject:created", project);
+      res.status(201).json(project);
+    } catch (error) {
+      console.error("Error creating dev project:", error);
+      res.status(500).json({ error: "Failed to create dev project" });
+    }
+  });
+
+  app.patch("/api/dev-projects/:id", async (req, res) => {
+    try {
+      const project = await storage.updateDevProject(req.params.id, req.body);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+      broadcast("devProject:updated", project);
+      res.json(project);
+    } catch (error) {
+      console.error("Error updating dev project:", error);
+      res.status(500).json({ error: "Failed to update dev project" });
+    }
+  });
+
+  app.delete("/api/dev-projects/:id", async (req, res) => {
+    try {
+      await storage.deleteDevProject(req.params.id);
+      broadcast("devProject:deleted", { id: req.params.id });
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting dev project:", error);
+      res.status(500).json({ error: "Failed to delete dev project" });
+    }
+  });
+
+  // Development Files
+  app.get("/api/dev-projects/:projectId/files", async (req, res) => {
+    try {
+      const files = await storage.getDevFiles(req.params.projectId);
+      res.json(files);
+    } catch (error) {
+      console.error("Error fetching dev files:", error);
+      res.status(500).json({ error: "Failed to fetch dev files" });
+    }
+  });
+
+  app.get("/api/dev-files/:id", async (req, res) => {
+    try {
+      const file = await storage.getDevFile(req.params.id);
+      if (!file) {
+        return res.status(404).json({ error: "File not found" });
+      }
+      res.json(file);
+    } catch (error) {
+      console.error("Error fetching dev file:", error);
+      res.status(500).json({ error: "Failed to fetch dev file" });
+    }
+  });
+
+  app.post("/api/dev-projects/:projectId/generate", async (req, res) => {
+    try {
+      const generateSchema = z.object({
+        prompt: z.string().min(1),
+        filePath: z.string().optional(),
+        language: z.string().optional()
+      });
+
+      const parseResult = generateSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          error: "Validation failed", 
+          details: parseResult.error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(", ")
+        });
+      }
+
+      const { prompt, filePath, language } = parseResult.data;
+      const result = await generateCodeForProject(
+        req.params.projectId,
+        prompt,
+        filePath || "src/index.ts",
+        language || "typescript"
+      );
+
+      if (!result) {
+        return res.status(400).json({ error: "Failed to generate code" });
+      }
+
+      broadcast("devFile:created", result.file);
+      broadcast("devLog:created", result.log);
+      res.status(201).json(result);
+    } catch (error) {
+      console.error("Error generating code:", error);
+      res.status(500).json({ error: "Failed to generate code" });
+    }
+  });
+
+  app.patch("/api/dev-files/:id", async (req, res) => {
+    try {
+      const file = await storage.updateDevFile(req.params.id, req.body);
+      if (!file) {
+        return res.status(404).json({ error: "File not found" });
+      }
+      broadcast("devFile:updated", file);
+      res.json(file);
+    } catch (error) {
+      console.error("Error updating dev file:", error);
+      res.status(500).json({ error: "Failed to update dev file" });
+    }
+  });
+
+  app.delete("/api/dev-files/:id", async (req, res) => {
+    try {
+      await storage.deleteDevFile(req.params.id);
+      broadcast("devFile:deleted", { id: req.params.id });
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting dev file:", error);
+      res.status(500).json({ error: "Failed to delete dev file" });
+    }
+  });
+
+  // Development Logs
+  app.get("/api/dev-projects/:projectId/logs", async (req, res) => {
+    try {
+      const logs = await storage.getDevLogs(req.params.projectId);
+      res.json(logs);
+    } catch (error) {
+      console.error("Error fetching dev logs:", error);
+      res.status(500).json({ error: "Failed to fetch dev logs" });
     }
   });
 
