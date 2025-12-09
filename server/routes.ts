@@ -1672,122 +1672,145 @@ ${recentMemories.map(m => `- ${m.content}`).join("\n") || "No stored memories"}
         try {
           await storage.updateAgent(agent.id, { status: "processing" });
           
-          const response = await openai.chat.completions.create({
-            model: "gpt-5",
-            messages: [
-              {
-                role: "system",
-                content: `You are ${agent.name}, the ${agent.role} of ${company?.name || "the company"}. You are in a board room meeting with the Board Chair and other executives.
+          console.log(`[Board Room] Generating response from ${agent.role} for company ${company?.name}`);
+          
+          const systemPrompt = `You are ${agent.name}, the ${agent.role} of ${company?.name || "the company"}. You are in a board room meeting with the Board Chair and other executives.
 
-${agent.systemPrompt || ""}
+YOUR ROLE: ${agent.systemPrompt || "You are a senior executive providing strategic guidance."}
 
 YOUR EXPERTISE: ${getRoleContext(agent.role)}
 
+COMPANY CONTEXT:
 ${companyContext}
 
 INSTRUCTIONS:
-1. Give substantive, actionable advice based on your role and the company context above.
+1. Give substantive, actionable advice based on your role and the company context.
 2. Reference specific projects, tasks, or team members when relevant.
-3. If the Board Chair requests an action, respond with your professional opinion AND include an ACTION command at the end.
+3. If the Board Chair requests an action, include an ACTION command at the end.
 
-AVAILABLE ACTIONS (include at the END of your response if the user requests something actionable):
+AVAILABLE ACTIONS (include at END of response if user requests action):
 - ACTION:CREATE_PROJECT:{"name":"project name","description":"what to build"}
 - ACTION:ADD_AGENT:{"role":"ROLE_NAME","focus":"specialty focus"}
 - ACTION:CREATE_TASK:{"title":"task title","description":"details","priority":"high|medium|low"}
-- ACTION:START_BUILD:{"projectId":"id","instructions":"what to build or add"}
+- ACTION:START_BUILD:{"projectId":"id","instructions":"what to build"}
 
-Only include an ACTION if the Board Chair explicitly requests something to be done. Keep responses professional and 3-6 sentences.`
-              },
-              ...contextMessages.map(m => ({
-                role: "user" as const,
-                content: `${m.role}: ${m.content}`
-              })),
-              {
-                role: "user",
-                content: `Board Chair: ${content}`
-              }
-            ],
-            max_completion_tokens: 600
-          });
+Keep responses 3-6 sentences. Be professional and specific.`;
 
-          let agentContent = response.choices[0]?.message?.content || "I acknowledge your message and will consider this matter.";
-          
-          // Parse and execute any actions from the response
-          const actionMatch = agentContent.match(/ACTION:(\w+):(\{.*\})/);
-          if (actionMatch) {
-            const actionType = actionMatch[1];
-            try {
-              const actionData = JSON.parse(actionMatch[2]);
-              
-              // Execute the action
-              if (actionType === "CREATE_PROJECT" && developerAgent) {
-                const project = await createDevProject(
-                  companyId,
-                  developerAgent.id.toString(),
-                  actionData.name,
-                  actionData.description
-                );
-                actionsExecuted.push(`Created project: ${actionData.name}`);
-                
-                // Log activity
-                await storage.createActivity({
-                  companyId,
-                  agentId: developerAgent.id,
-                  type: "project_created",
-                  description: `${agent.name} initiated new project: ${actionData.name}`,
-                  metadata: { projectId: project.id }
-                });
-                broadcast("activity:created", { companyId });
-              } else if (actionType === "ADD_AGENT") {
-                const existingRoles = agents.map(a => a.role);
-                if (!existingRoles.includes(actionData.role)) {
-                  const newAgent = await createAgentForRole(companyId, actionData.role, actionData.focus);
-                  actionsExecuted.push(`Added new agent: ${newAgent.name} (${actionData.role})`);
-                  broadcast("agent:created", newAgent);
-                } else {
-                  actionsExecuted.push(`Agent with role ${actionData.role} already exists`);
-                }
-              } else if (actionType === "CREATE_TASK") {
-                const task = await storage.createTask({
-                  companyId,
-                  agentId: agent.id,
-                  title: actionData.title,
-                  description: actionData.description || "",
-                  priority: actionData.priority || "medium",
-                  status: "pending"
-                });
-                actionsExecuted.push(`Created task: ${actionData.title}`);
-                broadcast("task:created", task);
-              } else if (actionType === "START_BUILD" && developerAgent) {
-                // Find the project and trigger code generation
-                const projectId = actionData.projectId || devProjects[0]?.id;
-                if (projectId) {
-                  generateCodeForProject(projectId.toString(), actionData.instructions || "Continue building");
-                  actionsExecuted.push(`Started building on project ${projectId}`);
-                }
-              }
-              
-              // Remove the ACTION line from visible message
-              agentContent = agentContent.replace(/ACTION:\w+:\{.*\}/, "").trim();
-            } catch (parseError) {
-              console.error("Failed to parse action:", parseError);
+          const userPrompt = contextMessages.length > 0 
+            ? `Recent discussion:\n${contextMessages.map(m => `${m.role}: ${m.content}`).join("\n")}\n\nBoard Chair: ${content}\n\nRespond as ${agent.role}.`
+            : `Board Chair: ${content}\n\nRespond as ${agent.role} with your expertise and perspective on this matter.`;
+
+          try {
+            const response = await openai.chat.completions.create({
+              model: "gpt-4o",
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userPrompt }
+              ],
+              max_tokens: 500,
+              temperature: 0.7
+            });
+
+            console.log(`[Board Room] Response from ${agent.role}:`, response.choices[0]?.message?.content?.substring(0, 100) || "NO CONTENT");
+            console.log(`[Board Room] Full response object:`, JSON.stringify(response.choices[0], null, 2));
+            
+            let agentContent = response.choices[0]?.message?.content;
+            if (!agentContent) {
+              console.log(`[Board Room] Warning: Empty content from ${agent.role}, using fallback`);
+              agentContent = `As the ${agent.role}, I'm reviewing the current situation for ${company?.name}. Based on our company context with ${agents.length} team members and ${tasks.length} active tasks, I recommend we focus on our core strategic priorities and continue building momentum.`;
             }
+          
+            // Parse and execute any actions from the response
+            const actionMatch = agentContent.match(/ACTION:(\w+):(\{.*\})/);
+            if (actionMatch) {
+              const actionType = actionMatch[1];
+              try {
+                const actionData = JSON.parse(actionMatch[2]);
+                
+                // Execute the action
+                if (actionType === "CREATE_PROJECT" && developerAgent) {
+                  const project = await createDevProject(
+                    companyId,
+                    developerAgent.id.toString(),
+                    actionData.name,
+                    actionData.description
+                  );
+                  actionsExecuted.push(`Created project: ${actionData.name}`);
+                  
+                  // Log activity
+                  await storage.createActivity({
+                    companyId,
+                    agentId: developerAgent.id,
+                    activityType: "project_created",
+                    title: `Project created: ${actionData.name}`,
+                    description: `${agent.name} initiated new project: ${actionData.name}`,
+                    metadata: { projectId: project.id }
+                  });
+                  broadcast("activity:created", { companyId });
+                } else if (actionType === "ADD_AGENT") {
+                  const existingRoles = agents.map(a => a.role);
+                  if (!existingRoles.includes(actionData.role)) {
+                    const newAgent = await createAgentForRole(companyId, actionData.role);
+                    actionsExecuted.push(`Added new agent: ${newAgent.name} (${actionData.role})`);
+                    broadcast("agent:created", newAgent);
+                  } else {
+                    actionsExecuted.push(`Agent with role ${actionData.role} already exists`);
+                  }
+                } else if (actionType === "CREATE_TASK") {
+                  const task = await storage.createTask({
+                    companyId,
+                    agentId: agent.id,
+                    title: actionData.title,
+                    description: actionData.description || "",
+                    priority: actionData.priority || "medium",
+                    status: "pending"
+                  });
+                  actionsExecuted.push(`Created task: ${actionData.title}`);
+                  broadcast("task:created", task);
+                } else if (actionType === "START_BUILD" && developerAgent) {
+                  // Find the project and trigger code generation
+                  const projectId = actionData.projectId || devProjects[0]?.id;
+                  if (projectId) {
+                    generateCodeForProject(projectId.toString(), actionData.instructions || "Continue building");
+                    actionsExecuted.push(`Started building on project ${projectId}`);
+                  }
+                }
+                
+                // Remove the ACTION line from visible message
+                agentContent = agentContent.replace(/ACTION:\w+:\{.*\}/, "").trim();
+              } catch (parseError) {
+                console.error("Failed to parse action:", parseError);
+              }
+            }
+            
+            // Add action confirmation to message if actions were executed
+            if (actionsExecuted.length > 0) {
+              agentContent += `\n\n[Actions taken: ${actionsExecuted.join(", ")}]`;
+            }
+            
+            const agentMessage = await storage.createBoardRoomMessage({
+              companyId,
+              senderType: "agent",
+              agentId: agent.id,
+              content: agentContent
+            });
+            
+            broadcast("boardRoom:message", { ...agentMessage, agentName: agent.name, agentRole: agent.role });
+            agentResponses.push(agentMessage);
+          } catch (aiError) {
+            console.error(`[Board Room] AI Error for ${agent.role}:`, aiError);
+            const fallbackContent = `As the ${agent.role}, I'm currently processing this request. Our company ${company?.name} is making progress with ${agents.length} team members. Let me provide a more detailed response shortly.`;
+            
+            const agentMessage = await storage.createBoardRoomMessage({
+              companyId,
+              senderType: "agent",
+              agentId: agent.id,
+              content: fallbackContent
+            });
+            
+            broadcast("boardRoom:message", { ...agentMessage, agentName: agent.name, agentRole: agent.role });
+            agentResponses.push(agentMessage);
           }
-          
-          // Add action confirmation to message if actions were executed
-          if (actionsExecuted.length > 0) {
-            agentContent += `\n\n[Actions taken: ${actionsExecuted.join(", ")}]`;
-          }
-          
-          const agentMessage = await storage.createBoardRoomMessage({
-            companyId,
-            senderType: "agent",
-            agentId: agent.id,
-            content: agentContent
-          });
-          
-          broadcast("boardRoom:message", { ...agentMessage, agentName: agent.name, agentRole: agent.role });
-          agentResponses.push(agentMessage);
           
           await storage.updateAgent(agent.id, { status: "idle" });
         } catch (error) {
