@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { storage } from "./storage";
-import type { Agent, Company, InsertAgent, InsertActivity, InsertMemory, InsertImprovement, InsertMarketingContent } from "@shared/schema";
+import type { Agent, Company, InsertAgent, InsertActivity, InsertMemory, InsertImprovement, InsertMarketingContent, InsertTask } from "@shared/schema";
 
 // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
 const openai = new OpenAI({
@@ -750,5 +750,122 @@ Be realistic with amounts and details based on the company industry: ${company.i
     console.error("Error generating financial record:", error);
     await storage.updateAgent(agent.id, { status: "idle" });
     return null;
+  }
+}
+
+export async function createAgentTask(
+  agentId: string,
+  title: string,
+  description: string,
+  options: {
+    priority?: "low" | "medium" | "high" | "critical";
+    status?: "pending" | "in_progress";
+    dueDate?: Date | string | null;
+    metadata?: Record<string, unknown>;
+  } = {}
+): Promise<InsertTask & { id: string } | null> {
+  const agent = await storage.getAgent(agentId);
+  if (!agent) {
+    console.error("Agent not found for task creation:", agentId);
+    return null;
+  }
+
+  await storage.updateAgent(agentId, { status: "processing" });
+
+  try {
+    const normalizedDueDate = options.dueDate 
+      ? (options.dueDate instanceof Date ? options.dueDate : new Date(options.dueDate))
+      : null;
+
+    const taskData: InsertTask = {
+      companyId: agent.companyId,
+      agentId: agentId,
+      title,
+      description,
+      priority: options.priority ?? "medium",
+      status: options.status ?? "pending",
+      blockedReason: null,
+      source: "agent",
+      dueDate: normalizedDueDate,
+      metadata: options.metadata ?? {}
+    };
+
+    const task = await storage.createTask(taskData);
+
+    await storage.createActivity({
+      companyId: agent.companyId,
+      agentId: agentId,
+      activityType: "task",
+      title: `${agent.name} created task`,
+      description: `Task: ${title} - ${description}`
+    });
+
+    return task;
+  } catch (error) {
+    console.error("Error creating agent task:", error);
+    return null;
+  } finally {
+    await storage.updateAgent(agentId, { status: "idle" });
+  }
+}
+
+export async function createBlockedTask(
+  agentId: string,
+  title: string,
+  description: string,
+  blockedReason: string,
+  options: {
+    priority?: "low" | "medium" | "high" | "critical";
+    dueDate?: Date | string | null;
+    metadata?: Record<string, unknown>;
+  } = {}
+): Promise<InsertTask & { id: string } | null> {
+  if (!blockedReason || blockedReason.trim() === "") {
+    console.error("blockedReason is required for blocked tasks");
+    return null;
+  }
+
+  const agent = await storage.getAgent(agentId);
+  if (!agent) {
+    console.error("Agent not found for blocked task creation:", agentId);
+    return null;
+  }
+
+  await storage.updateAgent(agentId, { status: "processing" });
+
+  try {
+    const normalizedDueDate = options.dueDate 
+      ? (options.dueDate instanceof Date ? options.dueDate : new Date(options.dueDate))
+      : null;
+
+    const taskData: InsertTask = {
+      companyId: agent.companyId,
+      agentId: agentId,
+      title,
+      description,
+      priority: options.priority ?? "high",
+      status: "blocked_user",
+      blockedReason: blockedReason.trim(),
+      source: "agent",
+      dueDate: normalizedDueDate,
+      metadata: options.metadata ?? {}
+    };
+
+    const task = await storage.createTask(taskData);
+
+    await storage.createActivity({
+      companyId: agent.companyId,
+      agentId: agentId,
+      activityType: "task",
+      title: `${agent.name} needs your input`,
+      description: `Task: ${title} - Blocked: ${blockedReason}`
+    });
+
+    return task;
+  } catch (error) {
+    console.error("Error creating blocked task:", error);
+    return null;
+  } finally {
+    await storage.updateAgent(agentId, { status: "idle" });
   }
 }
