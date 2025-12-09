@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Building2, Bot, Activity, Lightbulb, TrendingUp, Users } from "lucide-react";
 import type { Company, Agent, Activity as ActivityType, Improvement } from "@shared/schema";
 
@@ -118,7 +119,7 @@ export default function AnalyticsPage() {
   }
 
   return (
-    <div className="flex-1 overflow-auto">
+    <ScrollArea className="flex-1 h-full">
       <div className="p-6 space-y-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight" data-testid="text-page-title">
@@ -397,6 +398,6 @@ export default function AnalyticsPage() {
           </div>
         )}
       </div>
-    </div>
+    </ScrollArea>
   );
 }

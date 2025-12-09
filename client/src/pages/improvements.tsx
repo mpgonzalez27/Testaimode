@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Company, Agent, Improvement } from "@shared/schema";
 import { formatDistanceToNow } from "date-fns";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -91,7 +92,7 @@ export default function ImprovementsPage() {
   });
 
   return (
-    <div className="flex-1 overflow-auto">
+    <ScrollArea className="flex-1 h-full">
       <div className="p-6 space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div>
@@ -260,6 +261,6 @@ export default function ImprovementsPage() {
           </div>
         )}
       </div>
-    </div>
+    </ScrollArea>
   );
 }

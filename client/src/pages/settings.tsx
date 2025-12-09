@@ -4,13 +4,14 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { useTheme } from "@/lib/theme";
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
 
   return (
-    <div className="flex-1 overflow-auto">
+    <ScrollArea className="flex-1 h-full">
       <div className="p-6 space-y-6 max-w-3xl">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight" data-testid="text-page-title">
@@ -173,6 +174,6 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       </div>
-    </div>
+    </ScrollArea>
   );
 }

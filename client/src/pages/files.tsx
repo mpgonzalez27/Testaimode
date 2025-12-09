@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import type { File as FileType, Company } from "@shared/schema";
@@ -136,7 +137,7 @@ export default function FilesPage() {
   }
 
   return (
-    <div className="flex-1 overflow-auto">
+    <ScrollArea className="flex-1 h-full">
       <div className="p-6 space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div>
@@ -307,6 +308,6 @@ export default function FilesPage() {
           </div>
         )}
       </div>
-    </div>
+    </ScrollArea>
   );
 }

@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { Calendar as CalendarIcon, Plus, Clock, MapPin, AlertCircle, CheckCircle, Circle, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, isToday, parseISO } from "date-fns";
@@ -127,142 +128,143 @@ export default function CalendarPage() {
   const selectedDayEvents = selectedDate ? getEventsForDay(selectedDate) : [];
 
   return (
-    <div className="p-6 space-y-6" data-testid="page-calendar">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-semibold" data-testid="text-title">Calendar</h1>
-          <p className="text-sm text-muted-foreground">Schedule events and track deadlines across your portfolio</p>
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          <Select value={filterCompany} onValueChange={setFilterCompany}>
-            <SelectTrigger className="w-48" data-testid="select-company-filter">
-              <SelectValue placeholder="Filter by company" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Companies</SelectItem>
-              {companies.map(c => (
-                <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-            <DialogTrigger asChild>
-              <Button data-testid="button-create-event">
-                <Plus className="w-4 h-4 mr-2" />
-                New Event
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Create New Event</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4">
-                <div>
-                  <label className="text-sm font-medium">Title</label>
-                  <Input 
-                    value={newEvent.title}
-                    onChange={e => setNewEvent(prev => ({ ...prev, title: e.target.value }))}
-                    placeholder="Event title"
-                    data-testid="input-event-title"
-                  />
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Description</label>
-                  <Textarea 
-                    value={newEvent.description}
-                    onChange={e => setNewEvent(prev => ({ ...prev, description: e.target.value }))}
-                    placeholder="Event description"
-                    data-testid="input-event-description"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-sm font-medium">Type</label>
-                    <Select value={newEvent.eventType} onValueChange={v => setNewEvent(prev => ({ ...prev, eventType: v as typeof eventTypes[number] }))}>
-                      <SelectTrigger data-testid="select-event-type">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {eventTypes.map(t => (
-                          <SelectItem key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium">Priority</label>
-                    <Select value={newEvent.priority} onValueChange={v => setNewEvent(prev => ({ ...prev, priority: v as typeof priorities[number] }))}>
-                      <SelectTrigger data-testid="select-event-priority">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {priorities.map(p => (
-                          <SelectItem key={p} value={p}>{p.charAt(0).toUpperCase() + p.slice(1)}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-sm font-medium">Start Date</label>
-                    <Input 
-                      type="datetime-local"
-                      value={newEvent.startDate}
-                      onChange={e => setNewEvent(prev => ({ ...prev, startDate: e.target.value }))}
-                      data-testid="input-event-start"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium">End Date</label>
-                    <Input 
-                      type="datetime-local"
-                      value={newEvent.endDate}
-                      onChange={e => setNewEvent(prev => ({ ...prev, endDate: e.target.value }))}
-                      data-testid="input-event-end"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Location</label>
-                  <Input 
-                    value={newEvent.location}
-                    onChange={e => setNewEvent(prev => ({ ...prev, location: e.target.value }))}
-                    placeholder="Meeting room, Zoom link, etc."
-                    data-testid="input-event-location"
-                  />
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Company</label>
-                  <Select value={newEvent.companyId} onValueChange={v => setNewEvent(prev => ({ ...prev, companyId: v }))}>
-                    <SelectTrigger data-testid="select-event-company">
-                      <SelectValue placeholder="Select company (optional)" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="">No company</SelectItem>
-                      {companies.map(c => (
-                        <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <DialogFooter>
-                <DialogClose asChild>
-                  <Button variant="outline">Cancel</Button>
-                </DialogClose>
-                <Button 
-                  onClick={() => createEventMutation.mutate(newEvent)}
-                  disabled={!newEvent.title || !newEvent.startDate || createEventMutation.isPending}
-                  data-testid="button-submit-event"
-                >
-                  {createEventMutation.isPending ? "Creating..." : "Create Event"}
+    <ScrollArea className="flex-1 h-full">
+      <div className="p-6 space-y-6" data-testid="page-calendar">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h1 className="text-2xl font-semibold" data-testid="text-title">Calendar</h1>
+            <p className="text-sm text-muted-foreground">Schedule events and track deadlines across your portfolio</p>
+          </div>
+          <div className="flex items-center gap-3 flex-wrap">
+            <Select value={filterCompany} onValueChange={setFilterCompany}>
+              <SelectTrigger className="w-48" data-testid="select-company-filter">
+                <SelectValue placeholder="Filter by company" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Companies</SelectItem>
+                {companies.map(c => (
+                  <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+              <DialogTrigger asChild>
+                <Button data-testid="button-create-event">
+                  <Plus className="w-4 h-4 mr-2" />
+                  New Event
                 </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Create New Event</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4">
+                  <div>
+                    <label className="text-sm font-medium">Title</label>
+                    <Input 
+                      value={newEvent.title}
+                      onChange={e => setNewEvent(prev => ({ ...prev, title: e.target.value }))}
+                      placeholder="Event title"
+                      data-testid="input-event-title"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">Description</label>
+                    <Textarea 
+                      value={newEvent.description}
+                      onChange={e => setNewEvent(prev => ({ ...prev, description: e.target.value }))}
+                      placeholder="Event description"
+                      data-testid="input-event-description"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-sm font-medium">Type</label>
+                      <Select value={newEvent.eventType} onValueChange={v => setNewEvent(prev => ({ ...prev, eventType: v as typeof eventTypes[number] }))}>
+                        <SelectTrigger data-testid="select-event-type">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {eventTypes.map(t => (
+                            <SelectItem key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium">Priority</label>
+                      <Select value={newEvent.priority} onValueChange={v => setNewEvent(prev => ({ ...prev, priority: v as typeof priorities[number] }))}>
+                        <SelectTrigger data-testid="select-event-priority">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {priorities.map(p => (
+                            <SelectItem key={p} value={p}>{p.charAt(0).toUpperCase() + p.slice(1)}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-sm font-medium">Start Date</label>
+                      <Input 
+                        type="datetime-local"
+                        value={newEvent.startDate}
+                        onChange={e => setNewEvent(prev => ({ ...prev, startDate: e.target.value }))}
+                        data-testid="input-event-start"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium">End Date</label>
+                      <Input 
+                        type="datetime-local"
+                        value={newEvent.endDate}
+                        onChange={e => setNewEvent(prev => ({ ...prev, endDate: e.target.value }))}
+                        data-testid="input-event-end"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">Location</label>
+                    <Input 
+                      value={newEvent.location}
+                      onChange={e => setNewEvent(prev => ({ ...prev, location: e.target.value }))}
+                      placeholder="Meeting room, Zoom link, etc."
+                      data-testid="input-event-location"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">Company</label>
+                    <Select value={newEvent.companyId} onValueChange={v => setNewEvent(prev => ({ ...prev, companyId: v }))}>
+                      <SelectTrigger data-testid="select-event-company">
+                        <SelectValue placeholder="Select company (optional)" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="">No company</SelectItem>
+                        {companies.map(c => (
+                          <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <DialogFooter>
+                  <DialogClose asChild>
+                    <Button variant="outline">Cancel</Button>
+                  </DialogClose>
+                  <Button 
+                    onClick={() => createEventMutation.mutate(newEvent)}
+                    disabled={!newEvent.title || !newEvent.startDate || createEventMutation.isPending}
+                    data-testid="button-submit-event"
+                  >
+                    {createEventMutation.isPending ? "Creating..." : "Create Event"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          </div>
         </div>
-      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2">
@@ -466,6 +468,7 @@ export default function CalendarPage() {
           </Card>
         </div>
       </div>
-    </div>
+      </div>
+    </ScrollArea>
   );
 }

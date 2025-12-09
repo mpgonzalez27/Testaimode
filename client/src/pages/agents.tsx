@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { AgentDetailSidebar } from "@/components/agent-detail-sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Company, Agent, Activity, Memory } from "@shared/schema";
 
 const statusColors: Record<string, string> = {
@@ -66,13 +67,13 @@ export default function Agents() {
     return matchesSearch && matchesRole && matchesStatus;
   });
 
-  const uniqueRoles = [...new Set(agents.map((a) => a.role))];
+  const uniqueRoles = Array.from(new Set(agents.map((a) => a.role)));
   const selectedAgentCompany = selectedAgent
     ? getCompany(selectedAgent.companyId)
     : null;
 
   return (
-    <div className="flex-1 overflow-auto">
+    <ScrollArea className="flex-1 h-full">
       <div className="p-6 space-y-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight" data-testid="text-page-title">
@@ -197,6 +198,6 @@ export default function Agents() {
         open={!!selectedAgent}
         onClose={() => setSelectedAgent(null)}
       />
-    </div>
+    </ScrollArea>
   );
 }

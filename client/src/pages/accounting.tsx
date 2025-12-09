@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { 
   DollarSign, 
@@ -183,8 +184,9 @@ export default function Accounting() {
   };
 
   return (
-    <div className="flex-1 overflow-auto p-6 space-y-6">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
+    <ScrollArea className="flex-1 h-full">
+      <div className="p-6 space-y-6">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-semibold" data-testid="text-page-title">Accounting</h1>
           <p className="text-muted-foreground">Financial records and CFO-generated transactions</p>
@@ -481,6 +483,7 @@ export default function Accounting() {
           })}
         </div>
       )}
-    </div>
+      </div>
+    </ScrollArea>
   );
 }

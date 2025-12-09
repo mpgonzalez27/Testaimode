@@ -11,6 +11,7 @@ import { TaskCenter } from "@/components/task-center";
 import { CompanyCreationModal } from "@/components/company-creation-modal";
 import { AgentDetailSidebar } from "@/components/agent-detail-sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { useMobileView } from "@/lib/mobile-view";
 import type { Company, Agent, Activity, Memory } from "@shared/schema";
 import { apiRequest } from "@/lib/queryClient";
@@ -69,7 +70,7 @@ export default function Dashboard() {
     : null;
 
   return (
-    <div className="flex-1 overflow-auto">
+    <ScrollArea className="flex-1 h-full">
       <div className={`space-y-6 ${isMobileView ? 'p-4' : 'p-6'}`}>
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
@@ -195,6 +196,6 @@ export default function Dashboard() {
         open={!!selectedAgent}
         onClose={() => setSelectedAgent(null)}
       />
-    </div>
+    </ScrollArea>
   );
 }

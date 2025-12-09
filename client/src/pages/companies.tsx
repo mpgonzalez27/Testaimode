@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Company, Agent, Activity, Memory } from "@shared/schema";
 import { apiRequest } from "@/lib/queryClient";
 import { queryClient } from "@/lib/queryClient";
@@ -38,7 +39,7 @@ function CompanyList() {
     agents.filter((a) => a.companyId === companyId);
 
   return (
-    <div className="flex-1 overflow-auto">
+    <ScrollArea className="flex-1 h-full">
       <div className="p-6 space-y-6">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
@@ -93,7 +94,7 @@ function CompanyList() {
         open={showCreateModal}
         onClose={() => setShowCreateModal(false)}
       />
-    </div>
+    </ScrollArea>
   );
 }
 
@@ -146,7 +147,7 @@ function CompanyDetail({ id }: { id: string }) {
   }
 
   return (
-    <div className="flex-1 overflow-auto">
+    <ScrollArea className="flex-1 h-full">
       <div className="p-6 space-y-6">
         <div className="flex items-start gap-4">
           <Link href="/companies">
@@ -213,7 +214,7 @@ function CompanyDetail({ id }: { id: string }) {
         open={!!selectedAgent}
         onClose={() => setSelectedAgent(null)}
       />
-    </div>
+    </ScrollArea>
   );
 }
 

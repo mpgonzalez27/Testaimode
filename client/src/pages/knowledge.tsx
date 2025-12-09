@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { BookOpen, Plus, Share2, Star, TrendingUp, Search, Tag, Lightbulb, FileText, Target, Sparkles } from "lucide-react";
 import type { KnowledgeEntry, Company, Agent } from "@shared/schema";
@@ -122,108 +123,109 @@ export default function KnowledgePage() {
   }, {} as Record<string, number>);
 
   return (
-    <div className="p-6 space-y-6" data-testid="page-knowledge">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-semibold" data-testid="text-title">Knowledge Base</h1>
-          <p className="text-sm text-muted-foreground">Cross-company learning and best practices repository</p>
-        </div>
-        <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <DialogTrigger asChild>
-            <Button data-testid="button-create-entry">
-              <Plus className="w-4 h-4 mr-2" />
-              Add Knowledge
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Add Knowledge Entry</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div>
-                <label className="text-sm font-medium">Title</label>
-                <Input 
-                  value={newEntry.title}
-                  onChange={e => setNewEntry(prev => ({ ...prev, title: e.target.value }))}
-                  placeholder="Knowledge title"
-                  data-testid="input-entry-title"
-                />
-              </div>
-              <div>
-                <label className="text-sm font-medium">Content</label>
-                <Textarea 
-                  value={newEntry.content}
-                  onChange={e => setNewEntry(prev => ({ ...prev, content: e.target.value }))}
-                  placeholder="Describe the knowledge, insight, or best practice..."
-                  rows={4}
-                  data-testid="input-entry-content"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-sm font-medium">Category</label>
-                  <Select value={newEntry.category} onValueChange={v => setNewEntry(prev => ({ ...prev, category: v as typeof categories[number] }))}>
-                    <SelectTrigger data-testid="select-entry-category">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {categories.map(c => (
-                        <SelectItem key={c} value={c}>{c.replace("_", " ").replace(/\b\w/g, l => l.toUpperCase())}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Company</label>
-                  <Select value={newEntry.companyId} onValueChange={v => setNewEntry(prev => ({ ...prev, companyId: v }))}>
-                    <SelectTrigger data-testid="select-entry-company">
-                      <SelectValue placeholder="Optional" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="">No company</SelectItem>
-                      {companies.map(c => (
-                        <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div>
-                <label className="text-sm font-medium">Tags (comma-separated)</label>
-                <Input 
-                  value={newEntry.tags}
-                  onChange={e => setNewEntry(prev => ({ ...prev, tags: e.target.value }))}
-                  placeholder="marketing, growth, hiring"
-                  data-testid="input-entry-tags"
-                />
-              </div>
-              <div className="flex items-center justify-between">
-                <div>
-                  <label className="text-sm font-medium">Share Across Companies</label>
-                  <p className="text-xs text-muted-foreground">Make this knowledge available to all companies</p>
-                </div>
-                <Switch 
-                  checked={newEntry.isShared}
-                  onCheckedChange={v => setNewEntry(prev => ({ ...prev, isShared: v }))}
-                  data-testid="switch-entry-shared"
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button variant="outline">Cancel</Button>
-              </DialogClose>
-              <Button 
-                onClick={() => createEntryMutation.mutate(newEntry)}
-                disabled={!newEntry.title || !newEntry.content || createEntryMutation.isPending}
-                data-testid="button-submit-entry"
-              >
-                {createEntryMutation.isPending ? "Creating..." : "Create Entry"}
+    <ScrollArea className="flex-1 h-full">
+      <div className="p-6 space-y-6" data-testid="page-knowledge">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h1 className="text-2xl font-semibold" data-testid="text-title">Knowledge Base</h1>
+            <p className="text-sm text-muted-foreground">Cross-company learning and best practices repository</p>
+          </div>
+          <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+            <DialogTrigger asChild>
+              <Button data-testid="button-create-entry">
+                <Plus className="w-4 h-4 mr-2" />
+                Add Knowledge
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add Knowledge Entry</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div>
+                  <label className="text-sm font-medium">Title</label>
+                  <Input 
+                    value={newEntry.title}
+                    onChange={e => setNewEntry(prev => ({ ...prev, title: e.target.value }))}
+                    placeholder="Knowledge title"
+                    data-testid="input-entry-title"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium">Content</label>
+                  <Textarea 
+                    value={newEntry.content}
+                    onChange={e => setNewEntry(prev => ({ ...prev, content: e.target.value }))}
+                    placeholder="Describe the knowledge, insight, or best practice..."
+                    rows={4}
+                    data-testid="input-entry-content"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-sm font-medium">Category</label>
+                    <Select value={newEntry.category} onValueChange={v => setNewEntry(prev => ({ ...prev, category: v as typeof categories[number] }))}>
+                      <SelectTrigger data-testid="select-entry-category">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {categories.map(c => (
+                          <SelectItem key={c} value={c}>{c.replace("_", " ").replace(/\b\w/g, l => l.toUpperCase())}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">Company</label>
+                    <Select value={newEntry.companyId} onValueChange={v => setNewEntry(prev => ({ ...prev, companyId: v }))}>
+                      <SelectTrigger data-testid="select-entry-company">
+                        <SelectValue placeholder="Optional" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="">No company</SelectItem>
+                        {companies.map(c => (
+                          <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-sm font-medium">Tags (comma-separated)</label>
+                  <Input 
+                    value={newEntry.tags}
+                    onChange={e => setNewEntry(prev => ({ ...prev, tags: e.target.value }))}
+                    placeholder="marketing, growth, hiring"
+                    data-testid="input-entry-tags"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="text-sm font-medium">Share Across Companies</label>
+                    <p className="text-xs text-muted-foreground">Make this knowledge available to all companies</p>
+                  </div>
+                  <Switch 
+                    checked={newEntry.isShared}
+                    onCheckedChange={v => setNewEntry(prev => ({ ...prev, isShared: v }))}
+                    data-testid="switch-entry-shared"
+                  />
+                </div>
+              </div>
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button variant="outline">Cancel</Button>
+                </DialogClose>
+                <Button 
+                  onClick={() => createEntryMutation.mutate(newEntry)}
+                  disabled={!newEntry.title || !newEntry.content || createEntryMutation.isPending}
+                  data-testid="button-submit-entry"
+                >
+                  {createEntryMutation.isPending ? "Creating..." : "Create Entry"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {categories.map(cat => {
@@ -437,6 +439,7 @@ export default function KnowledgePage() {
           </Card>
         </div>
       </div>
-    </div>
+      </div>
+    </ScrollArea>
   );
 }

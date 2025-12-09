@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Company, Agent, Activity } from "@shared/schema";
 import { formatDistanceToNow, format } from "date-fns";
 
@@ -53,10 +54,10 @@ export default function ActivityPage() {
     return matchesSearch && matchesType && matchesCompany;
   });
 
-  const uniqueTypes = [...new Set(activities.map((a) => a.activityType))];
+  const uniqueTypes = Array.from(new Set(activities.map((a) => a.activityType)));
 
   return (
-    <div className="flex-1 overflow-auto">
+    <ScrollArea className="flex-1 h-full">
       <div className="p-6 space-y-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight" data-testid="text-page-title">
@@ -184,6 +185,6 @@ export default function ActivityPage() {
           </div>
         )}
       </div>
-    </div>
+    </ScrollArea>
   );
 }
